@@ -281,7 +281,7 @@ for label in $RELEASES; do
         echo "Built for CS-Lab Warp firmware 3076 (csgfx.card 30.76), which sets"
         echo "the pixel clock by reprogramming the board's video PLL; on firmware"
         echo "2296 the same kernel uses the older fixed clock slots"
-        echo "(\`sysctl hw.warpgfx.clock\` shows which). On the author's Amiga 1200,"
+        echo "(\`sysctl hw.warpgfx.clock\` shows which). Testing on an Amiga 1200,"
         echo "1920x1080 (148.5 MHz pixel clock) has been unreliable with firmware"
         echo "2296, under AmigaOS as well as NetBSD, so these releases provide"
         echo "640x480 and 1280x720 kernels. See the version map and Known issues in"

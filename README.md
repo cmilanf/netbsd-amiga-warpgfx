@@ -12,7 +12,7 @@ Prebuilt kernels are available from the [GitHub releases](#releases). Building f
 Features:
 
 - targets CS-Lab Warp firmware 3076 (the register protocol of its `csgfx.card` 30.76, which sets the pixel clock by reprogramming the board's video PLL) and still supports firmware 2296 (`csgfx.card` 22.96, fixed clock slots); see the [version map](#warp-firmware-compatibility) and [Known issues](#known-issues);
-- eight 16-bit `R5G6B5` video modes: 640x480, 800x600, 1024x768, 1280x720, 1280x1024, 1920x1080, and, with firmware 3076, 1680x1050 and 1360x768 (1920x1080 has been unreliable with firmware 2296 on the author's setup, so releases ship 640x480 and 1280x720 kernels);
+- eight 16-bit `R5G6B5` video modes: 640x480, 800x600, 1024x768, 1280x720, 1280x1024, 1920x1080, and, with firmware 3076, 1680x1050 and 1360x768 (1920x1080 has been unreliable with firmware 2296 when testing on an Amiga 1200, so releases ship 640x480 and 1280x720 kernels);
 - hardware rectangle fill/copy acceleration for the wscons console;
 - EXA Solid/Copy acceleration for Xorg through the standard wsfb driver;
 - red XOR text cursor, multiple virtual screens, and named 80x24, 80x25, 80x27, and 80x30 geometries;
@@ -131,7 +131,7 @@ Results are available in the `testing/x11perf` folder. The following table is a 
 
 ## Warp firmware compatibility
 
-Version map. Every result comes from the author's setup (see [Known issues](#known-issues)); reports from other machines are welcome.
+Version map. Every result comes from testing on one Amiga 1200 (see [Known issues](#known-issues)); reports from other machines are welcome.
 
 | WarpGFX | Release archives | Follows | Warp firmware 1768 | Warp firmware 2296 | Warp firmware 3076 |
 | --- | --- | --- | --- | --- | --- |
@@ -156,7 +156,7 @@ The mode timing, pitch, sync, commit, blitter, sprite, and interrupt register va
 warpgfx0: 74.250 MHz pixel clock through the video PLL DRP (firmware id 0x0123456a)
 ```
 
-`csgfx.card` 30.76 no longer contains the unused screen-to-screen copy path that WarpGFX's accelerated scrolling and EXA Copy were modelled on (blitter command 5). It was not used by 22.96 either, and the firmware 3076 notes do not mention the blitter, so WarpGFX 1.2 keeps using it; console scrolling and moving windows in X work on the author's firmware 3076 setup. If scrolling or moving windows corrupts the screen on yours, set `Option "Accel" "false"` in Xorg and report it; the console falls back to software only if the blitter stops answering.
+`csgfx.card` 30.76 no longer contains the unused screen-to-screen copy path that WarpGFX's accelerated scrolling and EXA Copy were modelled on (blitter command 5). It was not used by 22.96 either, and the firmware 3076 notes do not mention the blitter, so WarpGFX 1.2 keeps using it; console scrolling and moving windows in X work when testing on an Amiga 1200 with firmware 3076. If scrolling or moving windows corrupts the screen on yours, set `Option "Accel" "false"` in Xorg and report it; the console falls back to software only if the blitter stops answering.
 
 The other firmware 3076 changes (audio, networking, storage, USB, JPEG, video player, genlock, WarpedVision options) do not touch the RTG display registers NetBSD uses. Two of them are worth knowing: the WarpedVision 1920x1080 option (`WarpTool SD1080p=on`) changes only what `csgfx.card` shows when it hands the display back to the native Amiga video, which NetBSD never does, and the Warp7060 three-way video switch is not handled by WarpGFX.
 
@@ -170,7 +170,7 @@ The timing, pitch, clock, and commit values for 800x600, 1280x720, 1280x1024, an
 
 ## Known issues
 
-**1920x1080 with Warp firmware 2296.** These results come from a single setup, the author's: an Amiga 1200 with a Warp 1260 (68060) on firmware 2296 and one monitor. The tests were run through an OSSC Pro scaler and repeated with the Warp connected directly to the monitor. One machine is not enough to say where the problem lies, so more testing is welcome.
+**1920x1080 with Warp firmware 2296.** These results come from testing on a single setup: an Amiga 1200 with a Warp 1260 (68060) on firmware 2296 and one monitor. The tests were run through an OSSC Pro scaler and repeated with the Warp connected directly to the monitor. One machine is not enough to say where the problem lies, so more testing is welcome.
 
 - The WarpGFX 1.0 1920x1080 kernel, which had worked on firmware 1768, showed no picture after the update to 2296. The monitor stayed black, and the OSSC Pro reported "out of range" or no sync.
 - WarpGFX 1.1 programs the register values that `csgfx.card` 22.96 uses. The [diagnostic tools](#diagnostic-tools) showed correct 1080p60 timing (59.97 Hz measured) and a locked 148.5 MHz pixel clock. Even so, the monitor kept the picture for about a second at most.
@@ -184,11 +184,11 @@ Meanwhile:
 
 - the releases ship 1280x720 and 640x480 kernels;
 - if 1920x1080 works on your setup, build a WarpGFX 1.1 1920x1080 kernel with `./scripts/build-releases.sh --modes 1080` (see [Build a subset](#build-a-subset));
-- on firmware 1768, the WarpGFX 1.0 1920x1080 kernels work on the author's setup; WarpGFX 1.1 has not been tested on firmware 1768.
+- on firmware 1768, the WarpGFX 1.0 1920x1080 kernels work when testing on an Amiga 1200; WarpGFX 1.1 has not been tested on firmware 1768.
 
 On firmware 3076 the 148.5 MHz clock comes from the reprogrammed video PLL instead of a fixed slot. Whether that changes the 1920x1080 result has not been tested yet; `warptest-1080.sh` from WarpGFX 1.2 runs the same comparison on firmware 3076.
 
-**WarpGFX 1.2 on firmware 3076** was tested on the author's Amiga 1200 with a Warp 1260 (68060), NetBSD 11.1, and the 68060 1280x720 kernel: the kernel programs the video PLL (`hw.warpgfx.clock = drp`, firmware id `0x0123456a`), the console comes up at 1280x720p60, and Xorg uses wsdisplay EXA Solid and Copy acceleration. The pixel clock sequence was also checked by running the `csgfx.card` 30.76 routines in a 68040 emulator against a simulated PLL: for every mode, WarpGFX writes exactly the same register sequence. The other modes have not been tried on hardware with firmware 3076 yet; please report results, with the `dmesg | grep warpgfx` lines and the output of `warpregs`.
+**WarpGFX 1.2 on firmware 3076** was tested on an Amiga 1200 with a Warp 1260 (68060), NetBSD 11.1, and the 68060 1280x720 kernel: the kernel programs the video PLL (`hw.warpgfx.clock = drp`, firmware id `0x0123456a`), the console comes up at 1280x720p60, and Xorg uses wsdisplay EXA Solid and Copy acceleration. The pixel clock sequence was also checked by running the `csgfx.card` 30.76 routines in a 68040 emulator against a simulated PLL: for every mode, WarpGFX writes exactly the same register sequence. The other modes have not been tried on hardware with firmware 3076 yet; please report results, with the `dmesg | grep warpgfx` lines and the output of `warpregs`.
 
 ## Releases
 
@@ -214,7 +214,7 @@ netbsd-amiga-<version>-warpgfx-<warpgfx-version>-<cpu>-<resolution>.{tar.gz,lha}
 - `<version>` is the NetBSD version: `11.1` or `current` (`11.0` for WarpGFX 1.1 and earlier).
 - `<warpgfx-version>` is the WarpGFX driver version, e.g. `1.2`.
 - `<cpu>` is `68040` or `68060`, the CPUs fitted to Warp accelerators.
-- `<resolution>` is the console/X resolution: `640x480` or `1280x720` (1920x1080 has been unreliable with firmware 2296 on the author's setup; see [Known issues](#known-issues)).
+- `<resolution>` is the console/X resolution: `640x480` or `1280x720` (1920x1080 has been unreliable with firmware 2296 when testing on an Amiga 1200; see [Known issues](#known-issues)).
 
 Each archive holds a single top-level directory containing the kernel (`netbsd-warpgfx`), the accelerated Xorg driver (`wsfb_drv.so.0`), the [diagnostic tools](#diagnostic-tools) in `diag/`, and `BUILD-INFO.txt`, which records the `src`/`xsrc` commits, CPU, WarpGFX options, and SHA-256 hashes for the kernel, the driver, and every diagnostic binary. A `SHA256SUMS-<version>.txt` in the release lists the checksum of every archive. Kernels are built reproducibly (`MKREPRO`), so a given archive's contents are deterministic.
 

@@ -117,7 +117,7 @@ binaries in their own directory.
 
 ## Example: firmware 2296 at 1080p
 
-On the author's Amiga 1200 with firmware 2296, the monitor reported "out of
+Testing on an Amiga 1200 with firmware 2296, the monitor reported "out of
 range" at 1920x1080 although the kernel attached normally. The tools showed:
 
 ```text

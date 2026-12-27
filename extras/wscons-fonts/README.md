@@ -27,7 +27,7 @@ The `80x24` and `80x30` screen types need WarpGFX 1.1 or newer; `80x25` and
 `80x27` exist in every version. The 1920x1080 pair was validated live on
 NetBSD/amiga with WarpGFX. The 1280x720 and 640x480 fonts pass the same
 pixel-level validation (below) and use the same driver code path. 1920x1080 has
-been unreliable with Warp firmware 2296 on the author's setup (see the top-level
+been unreliable with Warp firmware 2296 when testing on an Amiga 1200 (see the top-level
 README), so the releases for that firmware ship 1280x720 and 640x480 kernels.
 
 The VGA fonts have all 256 classic CP437 glyphs in their original byte slots.
