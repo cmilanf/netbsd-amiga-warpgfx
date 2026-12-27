@@ -11,8 +11,8 @@ Prebuilt kernels are available from the [GitHub releases](#releases). Building f
 
 Features:
 
-- targets CS-Lab Warp 1260 firmware 2296 (the register protocol of its `csgfx.card` 22.96; see the [version map](#warp-firmware-compatibility) and [Known issues](#known-issues));
-- six 16-bit `R5G6B5` video modes: 640x480, 800x600, 1024x768, 1280x720, 1280x1024, and 1920x1080 (1920x1080 has been unreliable with firmware 2296 on the author's setup, so releases ship 640x480 and 1280x720 kernels);
+- targets CS-Lab Warp firmware 3076 (the register protocol of its `csgfx.card` 30.76, which sets the pixel clock by reprogramming the board's video PLL) and still supports firmware 2296 (`csgfx.card` 22.96, fixed clock slots); see the [version map](#warp-firmware-compatibility) and [Known issues](#known-issues);
+- eight 16-bit `R5G6B5` video modes: 640x480, 800x600, 1024x768, 1280x720, 1280x1024, 1920x1080, and, with firmware 3076, 1680x1050 and 1360x768 (1920x1080 has been unreliable with firmware 2296 on the author's setup, so releases ship 640x480 and 1280x720 kernels);
 - hardware rectangle fill/copy acceleration for the wscons console;
 - EXA Solid/Copy acceleration for Xorg through the standard wsfb driver;
 - red XOR text cursor, multiple virtual screens, and named 80x24, 80x25, 80x27, and 80x30 geometries;
@@ -133,12 +133,32 @@ Results are available in the `testing/x11perf` folder. The following table is a 
 
 Version map. Every result comes from the author's setup (see [Known issues](#known-issues)); reports from other machines are welcome.
 
-| WarpGFX | Release archives | Follows | Warp firmware 1768 | Warp firmware 2296 |
-| --- | --- | --- | --- | --- |
-| 1.0 | `*-warpgfx-1.0-*`: 68030/68040/68060, 1280x720 and 1920x1080 | `csgfx.card` 17.68 | Works at 1920x1080 | No picture at 1920x1080, the only mode tried; other modes not tested |
-| 1.1 | `*-warpgfx-1.1-*`: 68040/68060, 640x480 and 1280x720 | `csgfx.card` 22.96 | Not tested | 1280x720 works, console and X with EXA. 640x480, 800x600, 1024x768, and 1280x1024 displayed during the diagnostic mode tests; the 640x480 release kernel has not been booted yet. 1920x1080 unreliable, see [Known issues](#known-issues) |
+| WarpGFX | Release archives | Follows | Warp firmware 1768 | Warp firmware 2296 | Warp firmware 3076 |
+| --- | --- | --- | --- | --- | --- |
+| 1.0 | `*-warpgfx-1.0-*`: 68030/68040/68060, 1280x720 and 1920x1080 | `csgfx.card` 17.68 | Works at 1920x1080 | No picture at 1920x1080, the only mode tried; other modes not tested | Not supported: no pixel clock |
+| 1.1 | `*-warpgfx-1.1-*`: 68040/68060, 640x480 and 1280x720 | `csgfx.card` 22.96 | Not tested | 1280x720 works, console and X with EXA. 640x480, 800x600, 1024x768, and 1280x1024 displayed during the diagnostic mode tests; the 640x480 release kernel has not been booted yet. 1920x1080 unreliable, see [Known issues](#known-issues) | Not supported: no pixel clock |
+| 1.2 | `*-warpgfx-1.2-*`: 68040/68060, 640x480 and 1280x720 | `csgfx.card` 30.76 | Not tested | Same code path as 1.1 | Not yet tested on hardware; see below |
 
-Query the version of the running driver with `sysctl hw.warpgfx.version`.
+Query the version of the running driver with `sysctl hw.warpgfx.version`, and the pixel clock interface it chose with `sysctl hw.warpgfx.clock` (`drp` on firmware 3076 and later, `slot` on older firmware).
+
+### Firmware 3076
+
+WarpGFX 1.2 follows `csgfx.card` 30.76, the AmigaOS driver shipped with Warp firmware 3076 (its release notes: "The pixel clock is now set by the RTG driver itself instead of 8 fixed slots"). Compared with `csgfx.card` 22.96:
+
+- the fixed pixel clock slots are gone. The driver reprograms the FPGA's video PLL, a Xilinx 7-series MMCM with a 200 MHz reference, through its dynamic reconfiguration port (DRP): it holds the PLL in reset, read-modify-writes 23 PLL registers, releases the reset, and waits for lock. WarpGFX writes the same 23 records, in the same order, that `csgfx.card` 30.76 computes for each mode's standard pixel clock (25.175, 40, 65, 74.25, 85.5, 108, 119, and 148.5 MHz);
+- `csgfx.card` 30.76 runs only when the firmware identification word at offset `0x5000` of the control registers is at least `0x01234569` and the clock block reports the DRP interface. WarpGFX makes the same check; when it fails it keeps the `csgfx.card` 22.96 slot interface, so one kernel runs on both firmware generations;
+- a `nop`, which makes the 68040/68060 finish pending writes, now precedes the blitter status poll and every PLL register read; WarpGFX does the same;
+- two new modes, 1680x1050 (CVT reduced blanking, 119 MHz) and 1360x768 (85.5 MHz). WarpGFX offers them as `WARPGFX_MODE=1050` and `WARPGFX_MODE=1360`; they need firmware 3076, because the older clock slots have no 119 or 85.5 MHz clock.
+
+The mode timing, pitch, sync, commit, blitter, sprite, and interrupt register values of the other modes are unchanged from `csgfx.card` 22.96. At attach the kernel prints the method it used, for example:
+
+```text
+warpgfx0: 74.250 MHz pixel clock through the video PLL DRP (firmware id 0x0123456a)
+```
+
+`csgfx.card` 30.76 no longer contains the unused screen-to-screen copy path that WarpGFX's accelerated scrolling and EXA Copy were modelled on (blitter command 5). It was not used by 22.96 either, and the firmware 3076 notes do not mention the blitter, so WarpGFX 1.2 keeps using it. If scrolling or moving windows corrupts the screen on firmware 3076, set `Option "Accel" "false"` in Xorg and report it; the console falls back to software only if the blitter stops answering.
+
+The other firmware 3076 changes (audio, networking, storage, USB, JPEG, video player, genlock, WarpedVision options) do not touch the RTG display registers NetBSD uses. Two of them are worth knowing: the WarpedVision 1920x1080 option (`WarpTool SD1080p=on`) changes only what `csgfx.card` shows when it hands the display back to the native Amiga video, which NetBSD never does, and the Warp7060 three-way video switch is not handled by WarpGFX.
 
 WarpGFX 1.1 follows the register protocol of `csgfx.card` 22.96, the AmigaOS driver shipped with Warp 1260 firmware 2296. Compared with `csgfx.card` 17.68 (firmware 1768), which WarpGFX 1.0 followed, the observed changes are:
 
@@ -166,13 +186,19 @@ Meanwhile:
 - if 1920x1080 works on your setup, build a WarpGFX 1.1 1920x1080 kernel with `./scripts/build-releases.sh --modes 1080` (see [Build a subset](#build-a-subset));
 - on firmware 1768, the WarpGFX 1.0 1920x1080 kernels work on the author's setup; WarpGFX 1.1 has not been tested on firmware 1768.
 
+On firmware 3076 the 148.5 MHz clock comes from the reprogrammed video PLL instead of a fixed slot. Whether that changes the 1920x1080 result has not been tested yet; `warptest-1080.sh` from WarpGFX 1.2 runs the same comparison on firmware 3076.
+
+**WarpGFX 1.2 on firmware 3076 has not been tested on hardware yet.** The pixel clock sequence was checked by running the `csgfx.card` 30.76 routines in a 68040 emulator against a simulated PLL: for every mode, WarpGFX writes exactly the same register sequence. Please report results, with the `dmesg | grep warpgfx` lines and the output of `warpregs`.
+
 ## Releases
 
 Prebuilt kernel/module bundles are published on the [GitHub releases page](https://github.com/cmilanf/netbsd-amiga-warpgfx/releases). There is one release per WarpGFX version and target NetBSD version, tagged and titled `warpgfx-<warpgfx-version>-netbsd-<version>`:
 
 | Release tag | WarpGFX | NetBSD base | Marked |
 | ----------- | ------- | ----------- | ------ |
-| `warpgfx-1.1-netbsd-11.0` | 1.1 (Warp firmware 2296) | NetBSD 11.0 (netbsd-11 branch, 11.0_STABLE) | Latest (full release) |
+| `warpgfx-1.2-netbsd-11.1` | 1.2 (Warp firmware 3076 and 2296) | NetBSD 11.1 (netbsd-11 branch, 11.1_STABLE) | Latest (full release) |
+| `warpgfx-1.2-netbsd-current` | 1.2 (Warp firmware 3076 and 2296) | NetBSD-current (11.99.x) | Prerelease |
+| `warpgfx-1.1-netbsd-11.0` | 1.1 (Warp firmware 2296) | NetBSD 11.0 (netbsd-11 branch, 11.0_STABLE) | Full release |
 | `warpgfx-1.1-netbsd-current` | 1.1 (Warp firmware 2296) | NetBSD-current (11.99.x) | Prerelease |
 | `warpgfx-11.0` | 1.0 (Warp firmware 1768) | NetBSD 11.0 (netbsd-11 branch, 11.0_STABLE) | Full release |
 | `warpgfx-current` | 1.0 (Warp firmware 1768) | NetBSD-current (11.99.x) | Prerelease |
@@ -185,8 +211,8 @@ Each release contains, for every CPU and 16-bit resolution, both a `.tar.gz` and
 netbsd-amiga-<version>-warpgfx-<warpgfx-version>-<cpu>-<resolution>.{tar.gz,lha}
 ```
 
-- `<version>` is the NetBSD version: `11.0` or `current`.
-- `<warpgfx-version>` is the WarpGFX driver version, e.g. `1.1`.
+- `<version>` is the NetBSD version: `11.1` or `current` (`11.0` for WarpGFX 1.1 and earlier).
+- `<warpgfx-version>` is the WarpGFX driver version, e.g. `1.2`.
 - `<cpu>` is `68040` or `68060`, the CPUs fitted to Warp accelerators.
 - `<resolution>` is the console/X resolution: `640x480` or `1280x720` (1920x1080 has been unreliable with firmware 2296 on the author's setup; see [Known issues](#known-issues)).
 
@@ -211,20 +237,20 @@ Installation is performed on the Amiga. Always keep a known-good fallback before
 1. Download the archive matching your CPU and resolution from the [release](#releases), and verify it against the release's `SHA256SUMS-<version>.txt`:
 
    ```sh
-   sha256 -q netbsd-amiga-11.0-warpgfx-1.1-68060-1280x720.tar.gz
+   sha256 -q netbsd-amiga-11.1-warpgfx-1.2-68060-1280x720.tar.gz
    ```
 
 2. Extract it. Both formats yield the same layout:
 
    ```sh
-   tar xzf netbsd-amiga-11.0-warpgfx-1.1-68060-1280x720.tar.gz
-   # or, on AmigaOS/with lha: lha x netbsd-amiga-11.0-warpgfx-1.1-68060-1280x720.lha
+   tar xzf netbsd-amiga-11.1-warpgfx-1.2-68060-1280x720.tar.gz
+   # or, on AmigaOS/with lha: lha x netbsd-amiga-11.1-warpgfx-1.2-68060-1280x720.lha
    ```
 
    This produces:
 
    ```text
-   netbsd-amiga-11.0-warpgfx-1.1-68060-1280x720/
+   netbsd-amiga-11.1-warpgfx-1.2-68060-1280x720/
    ├── netbsd-warpgfx
    ├── wsfb_drv.so.0
    ├── BUILD-INFO.txt
@@ -240,7 +266,7 @@ Installation is performed on the Amiga. Always keep a known-good fallback before
 
    ```sh
    dmesg | grep -i warp
-   sysctl hw.warpgfx.version
+   sysctl hw.warpgfx.version hw.warpgfx.clock
    ```
 
 ### Install the Xorg wsfb module
@@ -250,7 +276,7 @@ The accelerated Xorg support is the standard `wsfb` driver rebuilt with the Warp
 Stop X, change to the extracted archive directory, back up the installed module, and install the archive's module as root:
 
 ```sh
-cd netbsd-amiga-11.0-warpgfx-1.1-68060-1280x720
+cd netbsd-amiga-11.1-warpgfx-1.2-68060-1280x720
 cp /usr/X11R7/lib/modules/drivers/wsfb_drv.so.0 \
    /usr/X11R7/lib/modules/drivers/wsfb_drv.so.0.backup
 install -m 0555 ./wsfb_drv.so.0 \
@@ -316,7 +342,7 @@ Manually merge the desired directives from the example matching your kernel's mo
 
 The [`diag/`](diag/) directory contains small NetBSD/amiga programs that show what the Warp display hardware is actually doing, independently of what the monitor shows. Prebuilt binaries are in every release archive under `diag/`; [`diag/README.md`](diag/README.md) covers each tool, building them natively or by cross-compiling, and safety.
 
-- Read-only, usable on any kernel: `warpregs` dumps and decodes the display registers (mode, timing, pixel clock, sync polarity), `warpvsync` measures the real refresh rate, and `warpclkmon` watches the pixel clock for loss of lock.
+- Read-only, usable on any kernel: `warpregs` dumps and decodes the display registers (mode, timing, pixel clock, sync polarity; on firmware 3076 it decodes the frequency programmed into the video PLL), `warpvsync` measures the real refresh rate, and `warpclkmon` watches the pixel clock for loss of lock.
 - Writing, for testing: `warpreg` reads or writes one register, `warpmode` programs a complete mode and fills the screen with a colour, `warpredraw` restores the text console, and `warptest-modes.sh` and `warptest-1080.sh` cycle through modes so you can note which ones a monitor accepts.
 
 All of them need root. The writing tools also need `kern.securelevel` 0 or lower, which on NetBSD 11 means booting a test kernel built with the `insecure` WarpGFX build token (see [Single end-to-end build](#single-end-to-end-build)); keep a normal kernel as the default. The tools only ever map the 4 KiB display block of the Warp control registers, never the mailbox AmigaOS uses to talk to the Warp.
@@ -403,7 +429,7 @@ NetBSD sources include a powerful toolchain supporting cross-building. You can u
 The canonical patches target a single upstream base. To ship the driver against several NetBSD releases at once, `scripts/create-release-patches.conf` lists each target as `LABEL|SRC_COMMIT|XSRC_COMMIT`:
 
 ```text
-netbsd-11.0|<src commit>|<xsrc commit>
+netbsd-11.1|<src commit>|<xsrc commit>
 netbsd-current|<src commit>|<xsrc commit>
 ```
 
@@ -429,7 +455,7 @@ Because the release commits come from the NetBSD GitHub mirrors, which expose br
   --output  "$HOME/warpgfx-release-repo/output"
 ```
 
-Defaults are every active release x `68040 68060` x `480 720` (eight kernel/module combinations for two releases). Pass `--cpus 68030` to build a 68030 kernel; `build-netbsd-amiga.sh` still supports it. A failed combination is recorded and the release build continues; the script exits non-zero if any combination failed.
+Defaults are every active release (`netbsd-11.1` and `netbsd-current`) x `68040 68060` x `480 720` (eight kernel/module combinations for two releases). Pass `--cpus 68030` to build a 68030 kernel; `build-netbsd-amiga.sh` still supports it. A failed combination is recorded and the release build continues; the script exits non-zero if any combination failed.
 
 When the patches have changed since a previous run (for example after editing the driver and regenerating them), pass `--reset-sources`. On the first combination of each release it discards cached source edits and reapplies the current patch, preserving the cached cross-tools and objects:
 
@@ -455,7 +481,7 @@ Restrict any axis to build only what you need:
 netbsd-amiga-<version>-warpgfx-<warpgfx-version>-<cpu>-<resolution>.{tar.gz,lha}
 ```
 
-`<version>` is the release label without its `netbsd-` prefix (`11.0`, `current`), `<warpgfx-version>` is the driver version (from `WARPGFX_VERSION` in the driver header, or `--driver-version`), and `<resolution>` is the pixel geometry mapped from the `WARPGFX_MODE` token (`720`→`1280x720`, `1080`→`1920x1080`, and so on). Each archive holds a single top-level directory with the kernel (named `netbsd-warpgfx` by default; change with `--kernel-name`), `wsfb_drv.so.0` installed with mode `0555`, the `diag/` tools, and `BUILD-INFO.txt` containing the artifact hashes. A combination without `diag/` tools is rejected. A `SHA256SUMS-<version>.txt` accompanies each version's archives. Building archives requires `tar`, `gzip`, and an `lha` implementation; publishing additionally requires an authenticated `gh`.
+`<version>` is the release label without its `netbsd-` prefix (`11.1`, `current`), `<warpgfx-version>` is the driver version (from `WARPGFX_VERSION` in the driver header, or `--driver-version`), and `<resolution>` is the pixel geometry mapped from the `WARPGFX_MODE` token (`720`→`1280x720`, `1080`→`1920x1080`, and so on). Each archive holds a single top-level directory with the kernel (named `netbsd-warpgfx` by default; change with `--kernel-name`), `wsfb_drv.so.0` installed with mode `0555`, the `diag/` tools, and `BUILD-INFO.txt` containing the artifact hashes. A combination without `diag/` tools is rejected. A `SHA256SUMS-<version>.txt` accompanies each version's archives. Building archives requires `tar`, `gzip`, and an `lha` implementation; publishing additionally requires an authenticated `gh`.
 
 Building archives is always local and safe. Uploading happens only with `--publish`; without it the script builds every archive and prints the exact `gh` commands it would run:
 
@@ -465,7 +491,7 @@ Building archives is always local and safe. Uploading happens only with `--publi
 ./scripts/create-dist-packages.sh --releases netbsd-current --formats "tar.gz"
 ```
 
-Each WarpGFX version and NetBSD version pair becomes one GitHub release, tagged and titled `warpgfx-<warpgfx-version>-netbsd-<version>` (for example `warpgfx-1.1-netbsd-11.0`; `--tag-prefix` selects `<prefix><version>` instead), containing that version's archives plus its `SHA256SUMS`. RC and `current` versions are marked prerelease automatically (override with `--stable`/`--prerelease`). The WarpGFX driver version in the tag, title, and notes comes from `WARPGFX_VERSION` in the driver header (override with `--driver-version`), and the notes remind readers it is queryable with `sysctl hw.warpgfx.version`. Re-running `--publish` updates that release's notes and clobbers changed assets, so moving the `current` pin and rebuilding refreshes its release in place. A new driver version creates new releases and leaves the older ones, and their checksums, untouched.
+Each WarpGFX version and NetBSD version pair becomes one GitHub release, tagged and titled `warpgfx-<warpgfx-version>-netbsd-<version>` (for example `warpgfx-1.2-netbsd-11.1`; `--tag-prefix` selects `<prefix><version>` instead), containing that version's archives plus its `SHA256SUMS`. RC and `current` versions are marked prerelease automatically (override with `--stable`/`--prerelease`). The WarpGFX driver version in the tag, title, and notes comes from `WARPGFX_VERSION` in the driver header (override with `--driver-version`), and the notes remind readers it is queryable with `sysctl hw.warpgfx.version`. Re-running `--publish` updates that release's notes and clobbers changed assets, so moving the `current` pin and rebuilding refreshes its release in place. A new driver version creates new releases and leaves the older ones, and their checksums, untouched.
 
 ## Advanced Building
 
@@ -482,6 +508,7 @@ This section covers the lower-level tools used by the release build: the single 
 - `scripts/create-release-patches.conf` and `patches/<label>/`: the multi-release manifest and generated per-release patch sets (see [Target releases](#target-releases)).
 - `extras/wscons-fonts/`: optional reproducible exact-fit ISO and VGA raw-CP437 80x25 console fonts for 640x480, 1280x720, and 1920x1080, a non-destructive installer, per-mode example configurations, validation, and separately scoped font licenses.
 - `diag/`: the diagnostic tools, their build files, and their documentation. They are not part of the NetBSD overlay or the patches.
+- `scripts/extract-csgfx-drp.py`: maintainer tool that runs the pixel clock routines of a local copy of `csgfx.card` in a 68040 emulator (Python `unicorn` module) and prints the video PLL records used in `warpgfxreg.h` and `diag/warpdiag.h`. Use it to check the tables against a newer `csgfx.card`; the AmigaOS driver itself is not part of this repository.
 - `ATTRIBUTIONS.md`: authorship, provenance, and licensing record.
 
 The clean base commits are the unmodified upstream revisions against which the patches are generated. Their immutable commit IDs are in `scripts/canonical-patch-config.sh`. To clone the official mirrors and check out those exact bases:
@@ -511,7 +538,7 @@ Select a CPU-specific kernel configuration and WarpGFX options when needed:
   --warpgfx console,accel,mode=720,no-debug --jobs 2
 ```
 
-`--cpu` accepts `68030`, `68040`, or `68060`. It generates a small kernel configuration that includes `WSCONS` and disables the other CPU options (and their FPU/SP options — see [Kernel configuration options](#kernel-configuration-options)); NetBSD then selects the appropriate compiler flags automatically. Omitting `--cpu` preserves NetBSD's default amiga CPU support. WarpGFX option tokens default to `console,accel,mode=720,no-debug`; supported `mode=` values are `480`, `600`, `720`, `768`, `1024`, and `1080`. `debug` adds the driver's attach-time register dumps. `insecure` adds `options INSECURE`, which runs the kernel at securelevel -1 so root can write the Warp registers with the diagnostic tools; build such a kernel only for testing, and never make it the default boot kernel of a networked system. Run the script with `--help` for the full list of tokens, workspace, and output controls.
+`--cpu` accepts `68030`, `68040`, or `68060`. It generates a small kernel configuration that includes `WSCONS` and disables the other CPU options (and their FPU/SP options — see [Kernel configuration options](#kernel-configuration-options)); NetBSD then selects the appropriate compiler flags automatically. Omitting `--cpu` preserves NetBSD's default amiga CPU support. WarpGFX option tokens default to `console,accel,mode=720,no-debug`; supported `mode=` values are `480`, `600`, `720`, `768`, `1024`, `1080`, and, for Warp firmware 3076 and later, `1050` (1680x1050) and `1360` (1360x768). `debug` adds the driver's attach-time register dumps. `insecure` adds `options INSECURE`, which runs the kernel at securelevel -1 so root can write the Warp registers with the diagnostic tools; build such a kernel only for testing, and never make it the default boot kernel of a networked system. Run the script with `--help` for the full list of tokens, workspace, and output controls.
 
 The diagnostic tools are compiled with the workspace's NetBSD/amiga cross-compiler against its destination tree, so they need a workspace in which one full build has run; `--only-kernel` builds reuse it. A `--no-xorg` build does not populate that tree and skips them with a note. `--no-diag` skips them explicitly. Their SHA-256 hashes are recorded in `BUILD-INFO.txt`.
 
@@ -613,7 +640,7 @@ options  WARPGFX_MODE=720
 #options WARPGFX_DEBUG
 ```
 
-Supported 16-bit mode values are `480`, `600`, `720`, `768`, `1024`, and `1080`; on Warp firmware 2296 `1080` does not display (see [Known issues](#known-issues)). Whatever the mode, the driver exports the named wscons screen types `80x24`, `80x25`, `80x27`, and `80x30` in addition to the default full-screen geometry; fixed-geometry screens are centred. Omitting `WARPGFX_DEBUG` suppresses register dumps; normal device and acceleration status lines remain. The driver software version (`WARPGFX_VERSION` in `sys/arch/amiga/dev/warpgfxreg.h`) is not printed at boot; it is exposed as the read-only sysctl `hw.warpgfx.version`.
+Supported 16-bit mode values are `480`, `600`, `720`, `768`, `1024`, `1080`, `1050` (1680x1050), and `1360` (1360x768); on Warp firmware 2296 `1080` does not display (see [Known issues](#known-issues)), and `1050` and `1360` need firmware 3076 or later. A `1050` or `1360` kernel on older firmware attaches without a display and says so in `dmesg`. Whatever the mode, the driver exports the named wscons screen types `80x24`, `80x25`, `80x27`, and `80x30` in addition to the default full-screen geometry; fixed-geometry screens are centred. Omitting `WARPGFX_DEBUG` suppresses register dumps; normal device and acceleration status lines remain. The driver software version (`WARPGFX_VERSION` in `sys/arch/amiga/dev/warpgfxreg.h`) is not printed at boot; it is exposed as the read-only sysctl `hw.warpgfx.version`.
 
 Build a derived configuration directly with `build.sh`:
 
