@@ -6,9 +6,13 @@
  * warpregs: read-only dump of the Warp GFX display registers, followed by a
  * decoded summary of the programmed mode.
  *
- *   warpregs [-r]
+ *   warpregs [-r | -d]
  *
- * -r prints only the raw register dump.
+ * -r prints only the raw register dump.  -d also decodes the pixel clock
+ * programmed into the video PLL (firmware 3076 and later).  Reading a PLL
+ * register means writing its address to the DRP address register, so -d
+ * maps the registers writable and needs kern.securelevel <= 0; it changes
+ * nothing else.
  */
 
 #include "warpdiag.h"
@@ -53,8 +57,13 @@ decode(struct warpdiag *d)
 	    pitch16 * 16, (unsigned)((pitch >> 10) & 0xfff),
 	    (unsigned)(WARPDIAG_RD(d, WARPDIAG_FB_OFFSET) * 16));
 	if (warpdiag_has_drp(d)) {
-		hz = warpdiag_drp_hz(d);
-		if (hz != 0)
+		hz = d->writable ? warpdiag_drp_hz(d) : 0;
+		if (!d->writable)
+			printf("clock:    video PLL (DRP), %s; run warpregs -d to "
+			    "decode its frequency\n",
+			    (status & WARPDIAG_CLOCK_READY) ? "locked" :
+			    "NOT locked");
+		else if (hz != 0)
 			printf("clock:    video PLL (DRP) at %lu.%03lu MHz, %s%s\n",
 			    hz / 1000000, (hz / 1000) % 1000,
 			    (status & WARPDIAG_CLOCK_READY) ? "locked" :
@@ -93,14 +102,16 @@ main(int argc, char **argv)
 {
 	struct warpdiag d;
 	size_t i, len;
-	int raw = 0, fwid;
+	int raw = 0, pll = 0, fwid;
 
 	if (argc == 2 && strcmp(argv[1], "-r") == 0)
 		raw = 1;
+	else if (argc == 2 && strcmp(argv[1], "-d") == 0)
+		pll = 1;
 	else if (argc != 1)
-		errx(2, "usage: warpregs [-r]");
+		errx(2, "usage: warpregs [-r | -d]");
 
-	warpdiag_open(&d, 0);
+	warpdiag_open(&d, pll);
 	printf("control registers at physical 0x%08lx\n", d.reg_pa);
 	len = sizeof(fwid);
 	if (sysctlbyname("hw.warpgfx.firmware_id", &fwid, &len, NULL, 0) == 0)

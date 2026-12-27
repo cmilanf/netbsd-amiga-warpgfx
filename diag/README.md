@@ -15,7 +15,7 @@ mode of the kernel in the same archive.
 
 | Tool | Access | Purpose |
 | ---- | ------ | ------- |
-| `warpregs` | read-only | Dump the display registers and decode the programmed mode: output source, pixel format, sync polarity, active/total timing, pitch, pixel clock and its ready flag, expected refresh rate, sprite and blitter state. On firmware 3076 and later the pixel clock is decoded from the video PLL registers. `-r` prints only the dump. |
+| `warpregs` | read-only | Dump the display registers and decode the programmed mode: output source, pixel format, sync polarity, active/total timing, pitch, pixel clock and its ready flag, expected refresh rate, sprite and blitter state. On firmware 3076 and later `-d` also decodes the frequency in the video PLL; reading a PLL register writes its address, so `-d` needs the same access as the writing tools. `-r` prints only the dump. |
 | `warpvsync [SECONDS]` | read-only | Measure the real vertical refresh rate by counting vertical-blank flag edges (default 3 s). |
 | `warpclkmon [SECONDS]` | read-only | Sample the pixel-clock status continuously (default 10 s) and report any loss of the ready flag. |
 | `warpreg OFFSET [VALUE]` | read, or write | Read one register; with `VALUE` write it and read it back. `-s`/`-c` set or clear bits. |
