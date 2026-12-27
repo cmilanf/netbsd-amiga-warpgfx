@@ -31,9 +31,11 @@ usage: $0 [options]
 
 WarpGFX options default to: console,accel,mode=720,no-debug
 Supported tokens: console, no-console, accel, no-accel, debug, no-debug,
-insecure, no-insecure, and mode=480|600|720|768|1024|1080. "insecure" adds
-options INSECURE (securelevel -1) so the diag/ tools can write registers;
-use such a kernel only for testing. Example:
+insecure, no-insecure, and mode=480|600|720|768|1024|1080|1050|1360
+(mode=1050 is 1680x1050 and mode=1360 is 1360x768; both need Warp firmware
+3076 or later). "insecure" adds options INSECURE (securelevel -1) so the
+diag/ tools can write registers; use such a kernel only for testing.
+Example:
 
   $0 --cpu 68060 --warpgfx console,accel,mode=1080,no-debug -j 2
 
@@ -255,7 +257,8 @@ if [ "$WARP_SPEC_SET" -eq 1 ]; then
             no-debug) WARP_DEBUG=0 ;;
             insecure) WARP_INSECURE=1 ;;
             no-insecure) WARP_INSECURE=0 ;;
-            mode=480|mode=600|mode=720|mode=768|mode=1024|mode=1080)
+            mode=480|mode=600|mode=720|mode=768|mode=1024|mode=1080|\
+            mode=1050|mode=1360)
                 WARP_MODE=${option#mode=}
                 ;;
             *)

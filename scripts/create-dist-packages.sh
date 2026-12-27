@@ -128,6 +128,8 @@ map_resolution() {
         768) echo 1024x768 ;;
         1024) echo 1280x1024 ;;
         1080) echo 1920x1080 ;;
+        1050) echo 1680x1050 ;;
+        1360) echo 1360x768 ;;
         *) return 1 ;;
     esac
 }
@@ -258,7 +260,7 @@ for label in $RELEASES; do
     else
         tag=warpgfx-${version}
     fi
-    # The title repeats the tag, e.g. warpgfx-1.1-netbsd-11.0.
+    # The title repeats the tag, e.g. warpgfx-1.2-netbsd-11.1.
     title=$tag
     notes=$STAGE/notes-${version}.md
     {
@@ -276,11 +278,14 @@ for label in $RELEASES; do
         echo "Keep your current working kernel and wsfb module as fallbacks before"
         echo "installing the replacements."
         echo
-        echo "Built for CS-Lab Warp 1260 firmware 2296 (csgfx.card 22.96)."
-        echo "On the author's Amiga 1200, 1920x1080 (148.5 MHz pixel clock) has"
-        echo "been unreliable with firmware 2296, under AmigaOS as well as NetBSD,"
-        echo "so these releases provide 640x480 and 1280x720 kernels. See Known"
-        echo "issues in the README; reports from other setups are welcome."
+        echo "Built for CS-Lab Warp firmware 3076 (csgfx.card 30.76), which sets"
+        echo "the pixel clock by reprogramming the board's video PLL; on firmware"
+        echo "2296 the same kernel uses the older fixed clock slots"
+        echo "(\`sysctl hw.warpgfx.clock\` shows which). On the author's Amiga 1200,"
+        echo "1920x1080 (148.5 MHz pixel clock) has been unreliable with firmware"
+        echo "2296, under AmigaOS as well as NetBSD, so these releases provide"
+        echo "640x480 and 1280x720 kernels. See the version map and Known issues in"
+        echo "the README; reports from other setups are welcome."
         echo
         echo "Assets: \`.tar.gz\` and \`.lha\` per CPU (68040/68060) and"
         echo "resolution. SHA-256 sums are in \`$(basename "$sums")\`."

@@ -92,8 +92,10 @@ __KERNEL_RCSID(0, "$NetBSD$");
     WARPGFX_MODE != WARPGFX_MODE_720P && \
     WARPGFX_MODE != WARPGFX_MODE_768P && \
     WARPGFX_MODE != WARPGFX_MODE_1024P && \
-    WARPGFX_MODE != WARPGFX_MODE_1080P
-#error "WARPGFX_MODE must be 480, 600, 720, 768, 1024, or 1080"
+    WARPGFX_MODE != WARPGFX_MODE_1080P && \
+    WARPGFX_MODE != WARPGFX_MODE_1050P && \
+    WARPGFX_MODE != WARPGFX_MODE_1360X768
+#error "WARPGFX_MODE must be 480, 600, 720, 768, 1024, 1080, 1050, or 1360"
 #endif
 
 #define WARPGFX_PART_FB		0x01
@@ -104,6 +106,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 
 #define WARPGFX_BLT_WAIT_LOOPS		1000000
 #define WARPGFX_CLOCK_SETTLE_POLLS	1000
+#define WARPGFX_NO_CLOCK_SLOT		0xffffffffU
 
 struct warpgfx_part {
 	bool valid;
@@ -113,12 +116,23 @@ struct warpgfx_part {
 	int serno;
 };
 
+/* One video PLL DRP record, as written by csgfx.card 30.76. */
+struct warpgfx_drp_record {
+	uint8_t addr;
+	uint16_t keep;
+	uint16_t value;
+};
+
 struct warpgfx_mode {
 	const char *name;
 	u_int width;
 	u_int height;
 	u_int depth;
 	u_int stride;
+	u_int pixel_khz;
+	/* Firmware 3076 and later: video PLL records for this pixel clock. */
+	const struct warpgfx_drp_record *drp;
+	/* Older firmware: fixed clock slot, or WARPGFX_NO_CLOCK_SLOT. */
 	uint32_t clock_select;
 	uint32_t clock_control;
 	uint32_t format_pitch;
@@ -133,12 +147,17 @@ struct warpgfx_mode {
 };
 
 #if WARPGFX_MODE == WARPGFX_MODE_480P
+static const struct warpgfx_drp_record warpgfx_console_drp[] = {
+	WARPGFX_DRP_25175000
+};
 static const struct warpgfx_mode warpgfx_console_mode = {
 	.name = "640x480p60",
 	.width = 640,
 	.height = 480,
 	.depth = WARPGFX_DEPTH,
 	.stride = 640 * sizeof(uint16_t),
+	.pixel_khz = 25176,
+	.drp = warpgfx_console_drp,
 	.clock_select = WARPGFX_480P_CLOCK_SELECT,
 	.clock_control = WARPGFX_480P_CLOCK_CONTROL,
 	.format_pitch = WARPGFX_480P_FORMAT_PITCH,
@@ -152,12 +171,17 @@ static const struct warpgfx_mode warpgfx_console_mode = {
 	.sync = WARPGFX_480P_SYNC,
 };
 #elif WARPGFX_MODE == WARPGFX_MODE_600P
+static const struct warpgfx_drp_record warpgfx_console_drp[] = {
+	WARPGFX_DRP_40000000
+};
 static const struct warpgfx_mode warpgfx_console_mode = {
 	.name = "800x600p60",
 	.width = 800,
 	.height = 600,
 	.depth = WARPGFX_DEPTH,
 	.stride = 800 * sizeof(uint16_t),
+	.pixel_khz = 40000,
+	.drp = warpgfx_console_drp,
 	.clock_select = WARPGFX_600P_CLOCK_SELECT,
 	.clock_control = WARPGFX_600P_CLOCK_CONTROL,
 	.format_pitch = WARPGFX_600P_FORMAT_PITCH,
@@ -171,12 +195,17 @@ static const struct warpgfx_mode warpgfx_console_mode = {
 	.sync = WARPGFX_600P_SYNC,
 };
 #elif WARPGFX_MODE == WARPGFX_MODE_720P
+static const struct warpgfx_drp_record warpgfx_console_drp[] = {
+	WARPGFX_DRP_74250000
+};
 static const struct warpgfx_mode warpgfx_console_mode = {
 	.name = "1280x720p60",
 	.width = 1280,
 	.height = 720,
 	.depth = WARPGFX_DEPTH,
 	.stride = 1280 * sizeof(uint16_t),
+	.pixel_khz = 74250,
+	.drp = warpgfx_console_drp,
 	.clock_select = WARPGFX_720P_CLOCK_SELECT,
 	.clock_control = WARPGFX_720P_CLOCK_CONTROL,
 	.format_pitch = WARPGFX_720P_FORMAT_PITCH,
@@ -190,12 +219,17 @@ static const struct warpgfx_mode warpgfx_console_mode = {
 	.sync = WARPGFX_720P_SYNC,
 };
 #elif WARPGFX_MODE == WARPGFX_MODE_768P
+static const struct warpgfx_drp_record warpgfx_console_drp[] = {
+	WARPGFX_DRP_65000000
+};
 static const struct warpgfx_mode warpgfx_console_mode = {
 	.name = "1024x768p60",
 	.width = 1024,
 	.height = 768,
 	.depth = WARPGFX_DEPTH,
 	.stride = 1024 * sizeof(uint16_t),
+	.pixel_khz = 65000,
+	.drp = warpgfx_console_drp,
 	.clock_select = WARPGFX_768P_CLOCK_SELECT,
 	.clock_control = WARPGFX_768P_CLOCK_CONTROL,
 	.format_pitch = WARPGFX_768P_FORMAT_PITCH,
@@ -209,12 +243,17 @@ static const struct warpgfx_mode warpgfx_console_mode = {
 	.sync = WARPGFX_768P_SYNC,
 };
 #elif WARPGFX_MODE == WARPGFX_MODE_1024P
+static const struct warpgfx_drp_record warpgfx_console_drp[] = {
+	WARPGFX_DRP_108000000
+};
 static const struct warpgfx_mode warpgfx_console_mode = {
 	.name = "1280x1024p60",
 	.width = 1280,
 	.height = 1024,
 	.depth = WARPGFX_DEPTH,
 	.stride = 1280 * sizeof(uint16_t),
+	.pixel_khz = 108000,
+	.drp = warpgfx_console_drp,
 	.clock_select = WARPGFX_1024P_CLOCK_SELECT,
 	.clock_control = WARPGFX_1024P_CLOCK_CONTROL,
 	.format_pitch = WARPGFX_1024P_FORMAT_PITCH,
@@ -227,13 +266,18 @@ static const struct warpgfx_mode warpgfx_console_mode = {
 	.hv_total = WARPGFX_1024P_HV_TOTAL,
 	.sync = WARPGFX_1024P_SYNC,
 };
-#else /* WARPGFX_MODE == WARPGFX_MODE_1080P */
+#elif WARPGFX_MODE == WARPGFX_MODE_1080P
+static const struct warpgfx_drp_record warpgfx_console_drp[] = {
+	WARPGFX_DRP_148500000
+};
 static const struct warpgfx_mode warpgfx_console_mode = {
 	.name = "1920x1080p60",
 	.width = 1920,
 	.height = 1080,
 	.depth = WARPGFX_DEPTH,
 	.stride = 1920 * sizeof(uint16_t),
+	.pixel_khz = 148500,
+	.drp = warpgfx_console_drp,
 	.clock_select = WARPGFX_1080P_CLOCK_SELECT,
 	.clock_control = WARPGFX_1080P_CLOCK_CONTROL,
 	.format_pitch = WARPGFX_1080P_FORMAT_PITCH,
@@ -245,6 +289,54 @@ static const struct warpgfx_mode warpgfx_console_mode = {
 	.v_timing_2 = WARPGFX_1080P_V_TIMING_2,
 	.hv_total = WARPGFX_1080P_HV_TOTAL,
 	.sync = WARPGFX_1080P_SYNC,
+};
+#elif WARPGFX_MODE == WARPGFX_MODE_1050P
+static const struct warpgfx_drp_record warpgfx_console_drp[] = {
+	WARPGFX_DRP_119000000
+};
+static const struct warpgfx_mode warpgfx_console_mode = {
+	.name = "1680x1050p60",
+	.width = 1680,
+	.height = 1050,
+	.depth = WARPGFX_DEPTH,
+	.stride = 1680 * sizeof(uint16_t),
+	.pixel_khz = 119000,
+	.drp = warpgfx_console_drp,
+	.clock_select = WARPGFX_NO_CLOCK_SLOT,
+	.clock_control = WARPGFX_NO_CLOCK_SLOT,
+	.format_pitch = WARPGFX_1050P_FORMAT_PITCH,
+	.h_active = WARPGFX_1050P_H_ACTIVE,
+	.h_timing_1 = WARPGFX_1050P_H_TIMING_1,
+	.h_timing_2 = WARPGFX_1050P_H_TIMING_2,
+	.v_active = WARPGFX_1050P_V_ACTIVE,
+	.v_timing_1 = WARPGFX_1050P_V_TIMING_1,
+	.v_timing_2 = WARPGFX_1050P_V_TIMING_2,
+	.hv_total = WARPGFX_1050P_HV_TOTAL,
+	.sync = WARPGFX_1050P_SYNC,
+};
+#elif WARPGFX_MODE == WARPGFX_MODE_1360X768
+static const struct warpgfx_drp_record warpgfx_console_drp[] = {
+	WARPGFX_DRP_85500000
+};
+static const struct warpgfx_mode warpgfx_console_mode = {
+	.name = "1360x768p60",
+	.width = 1360,
+	.height = 768,
+	.depth = WARPGFX_DEPTH,
+	.stride = 1360 * sizeof(uint16_t),
+	.pixel_khz = 85500,
+	.drp = warpgfx_console_drp,
+	.clock_select = WARPGFX_NO_CLOCK_SLOT,
+	.clock_control = WARPGFX_NO_CLOCK_SLOT,
+	.format_pitch = WARPGFX_1360X768_FORMAT_PITCH,
+	.h_active = WARPGFX_1360X768_H_ACTIVE,
+	.h_timing_1 = WARPGFX_1360X768_H_TIMING_1,
+	.h_timing_2 = WARPGFX_1360X768_H_TIMING_2,
+	.v_active = WARPGFX_1360X768_V_ACTIVE,
+	.v_timing_1 = WARPGFX_1360X768_V_TIMING_1,
+	.v_timing_2 = WARPGFX_1360X768_V_TIMING_2,
+	.hv_total = WARPGFX_1360X768_HV_TOTAL,
+	.sync = WARPGFX_1360X768_SYNC,
 };
 #endif
 
@@ -297,6 +389,10 @@ struct warpgfx_softc {
 	u_int sc_stride;
 	bool sc_isconsole;
 
+	/* Firmware 3076 and later set the pixel clock through the PLL DRP. */
+	bool sc_drp;
+	uint32_t sc_firmware_id;
+
 #ifdef WARPGFX_ACCEL
 	struct wsdisplay_emulops sc_swops;
 	bool sc_accel_ok;
@@ -314,7 +410,12 @@ static void warpgfx_attach(device_t, device_t, void *);
 static void warpgfx_deferred(device_t);
 
 static void warpgfx_reset(struct warpgfx_softc *);
+static void warpgfx_detect_clock(struct warpgfx_softc *);
 static bool warpgfx_set_clock(struct warpgfx_softc *);
+static bool warpgfx_set_clock_slot(struct warpgfx_softc *);
+static bool warpgfx_set_clock_drp(struct warpgfx_softc *);
+static int warpgfx_drp_read(struct warpgfx_softc *, uint8_t, uint16_t *);
+static bool warpgfx_drp_matches(struct warpgfx_softc *);
 static void warpgfx_set_mode(struct warpgfx_softc *);
 #ifdef WARPGFX_DEBUG
 static void warpgfx_dump_regs(struct warpgfx_softc *, const char *);
@@ -362,6 +463,9 @@ CFATTACH_DECL_NEW(warpgfx, sizeof(struct warpgfx_softc),
  * "sysctl hw.warpgfx.version") without emitting anything at boot.
  */
 static const char warpgfx_version[] = WARPGFX_VERSION;
+/* "drp" (firmware 3076 and later), "slot" (older firmware), or "none". */
+static char warpgfx_clock_method[8] = "none";
+static int warpgfx_firmware_id;
 
 SYSCTL_SETUP(sysctl_hw_warpgfx_setup, "sysctl hw.warpgfx setup")
 {
@@ -377,6 +481,18 @@ SYSCTL_SETUP(sysctl_hw_warpgfx_setup, "sysctl hw.warpgfx setup")
 	    CTLFLAG_PERMANENT | CTLFLAG_READONLY, CTLTYPE_STRING, "version",
 	    SYSCTL_DESCR("WarpGFX driver version"),
 	    NULL, 0, __UNCONST(warpgfx_version), 0, CTL_CREATE, CTL_EOL);
+
+	(void)sysctl_createv(clog, 0, &rnode, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READONLY, CTLTYPE_STRING, "clock",
+	    SYSCTL_DESCR("Pixel clock interface: drp, slot, or none"),
+	    NULL, 0, warpgfx_clock_method, sizeof(warpgfx_clock_method),
+	    CTL_CREATE, CTL_EOL);
+
+	(void)sysctl_createv(clog, 0, &rnode, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READONLY | CTLFLAG_HEX, CTLTYPE_INT,
+	    "firmware_id",
+	    SYSCTL_DESCR("Warp firmware identification word (0x5000)"),
+	    NULL, 0, &warpgfx_firmware_id, 0, CTL_CREATE, CTL_EOL);
 }
 
 static struct wsdisplay_accessops warpgfx_accessops = {
@@ -390,6 +506,13 @@ static struct wsdisplay_accessops warpgfx_accessops = {
 #define WARPGFX_WRITE(sc, reg, val) do { \
 	(sc)->sc_regva[(reg) / sizeof(uint32_t)] = (uint32_t)(val); \
 } while (0)
+
+/*
+ * csgfx.card 30.76 issues a NOP, which synchronises the 68040/68060
+ * pipeline and waits for pending writes, before it polls the blitter and
+ * before it reads a PLL register it has just selected; do the same.
+ */
+#define WARPGFX_SYNC()	__asm volatile("nop" ::: "memory")
 
 static int
 warpgfx_match(device_t parent, cfdata_t cf, void *aux)
@@ -516,6 +639,7 @@ warpgfx_deferred(device_t self)
 	sc->sc_fbpa = (bus_addr_t)warpgfx_fb_part.pa;
 
 	warpgfx_reset(sc);
+	warpgfx_detect_clock(sc);
 #ifdef WARPGFX_DEBUG
 	warpgfx_dump_regs(sc, "after reset");
 #endif
@@ -534,6 +658,18 @@ warpgfx_deferred(device_t self)
 	    "%s, %u bpp, stride %u, %zu MB usable video memory\n",
 	    sc->sc_mode->name, sc->sc_depth, sc->sc_stride,
 	    sc->sc_fbsize / (1024 * 1024));
+	if (sc->sc_drp)
+		aprint_normal_dev(self,
+		    "%u.%03u MHz pixel clock through the video PLL DRP "
+		    "(firmware id 0x%08x)\n",
+		    sc->sc_mode->pixel_khz / 1000,
+		    sc->sc_mode->pixel_khz % 1000,
+		    (unsigned)sc->sc_firmware_id);
+	else
+		aprint_normal_dev(self,
+		    "fixed pixel clock slot %u (firmware id 0x%08x)\n",
+		    (unsigned)sc->sc_mode->clock_select,
+		    (unsigned)sc->sc_firmware_id);
 
 #ifdef WARPGFX_ACCEL
 	sc->sc_accel_ok = warpgfx_wait_blitter(sc);
@@ -570,7 +706,47 @@ warpgfx_reset(struct warpgfx_softc *sc)
 }
 
 /*
- * Select the mode's pixel clock and wait for it to report ready.
+ * Choose how the pixel clock is set.  Firmware 3076 replaced the fixed
+ * clock slots with direct access to the video PLL; csgfx.card 30.76 uses
+ * that interface only when the firmware identification word is new enough
+ * and the clock block reports the DRP interface, and so does WarpGFX.
+ * Older firmware keeps the slot interface of csgfx.card 22.96.
+ */
+static void
+warpgfx_detect_clock(struct warpgfx_softc *sc)
+{
+	uint32_t status;
+
+	sc->sc_firmware_id = WARPGFX_READ(sc, WARPGFX_REG_FIRMWARE_ID);
+	status = WARPGFX_READ(sc, WARPGFX_REG_CLOCK_STATUS);
+	sc->sc_drp = sc->sc_firmware_id >= WARPGFX_FIRMWARE_ID_DRP &&
+	    status != 0xffffffffU &&
+	    (status & WARPGFX_CLOCK_DRP_PRESENT) != 0;
+
+	warpgfx_firmware_id = (int)sc->sc_firmware_id;
+	strlcpy(warpgfx_clock_method, sc->sc_drp ? "drp" : "slot",
+	    sizeof(warpgfx_clock_method));
+}
+
+static bool
+warpgfx_set_clock(struct warpgfx_softc *sc)
+{
+
+	if (sc->sc_drp)
+		return warpgfx_set_clock_drp(sc);
+	if (sc->sc_mode->clock_select == WARPGFX_NO_CLOCK_SLOT) {
+		aprint_error_dev(sc->sc_dev,
+		    "%s needs Warp firmware 3076 or later (firmware id "
+		    "0x%08x, no video PLL DRP interface)\n",
+		    sc->sc_mode->name, (unsigned)sc->sc_firmware_id);
+		return false;
+	}
+	return warpgfx_set_clock_slot(sc);
+}
+
+/*
+ * Firmware 2296 and older: select the mode's fixed pixel-clock slot and
+ * wait for it to report ready.
  *
  * This follows the csgfx.card 22.96 SetSwitch(TRUE) path, which changes
  * the clock first and then reprograms the mode.  The commit pulse written
@@ -578,7 +754,7 @@ warpgfx_reset(struct warpgfx_softc *sc)
  * SetClock() requires.
  */
 static bool
-warpgfx_set_clock(struct warpgfx_softc *sc)
+warpgfx_set_clock_slot(struct warpgfx_softc *sc)
 {
 	const struct warpgfx_mode *mode = sc->sc_mode;
 	uint32_t value;
@@ -616,6 +792,114 @@ warpgfx_set_clock(struct warpgfx_softc *sc)
 	aprint_error_dev(sc->sc_dev,
 	    "%s pixel clock did not lock: status %08x control %08x\n",
 	    mode->name,
+	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_CLOCK_STATUS),
+	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_CLOCK_CONTROL));
+	return false;
+}
+
+/* Read one video PLL register; EIO if the DRP access timed out. */
+static int
+warpgfx_drp_read(struct warpgfx_softc *sc, uint8_t addr, uint16_t *valuep)
+{
+	uint32_t value;
+
+	WARPGFX_WRITE(sc, WARPGFX_REG_DRP_ADDRESS,
+	    addr & WARPGFX_DRP_ADDRESS_MASK);
+	WARPGFX_SYNC();
+	value = WARPGFX_READ(sc, WARPGFX_REG_DRP_DATA);
+	if ((WARPGFX_READ(sc, WARPGFX_REG_CLOCK_STATUS) &
+	    WARPGFX_CLOCK_DRP_ERROR) != 0)
+		return EIO;
+	*valuep = (uint16_t)(value & WARPGFX_DRP_DATA_MASK);
+	return 0;
+}
+
+/*
+ * True when the PLL is out of reset, locked, and already holds every
+ * record of the mode, as checked by csgfx.card 30.76 before it reprograms.
+ */
+static bool
+warpgfx_drp_matches(struct warpgfx_softc *sc)
+{
+	const struct warpgfx_drp_record *rec = sc->sc_mode->drp;
+	uint16_t value;
+	u_int i;
+
+	if ((WARPGFX_READ(sc, WARPGFX_REG_CLOCK_CONTROL) &
+	    WARPGFX_CLOCK_PLL_RESET) != 0 ||
+	    (WARPGFX_READ(sc, WARPGFX_REG_CLOCK_STATUS) &
+	    WARPGFX_CLOCK_READY) == 0)
+		return false;
+
+	for (i = 0; i < WARPGFX_DRP_RECORDS; i++) {
+		if (warpgfx_drp_read(sc, rec[i].addr, &value) != 0)
+			return false;
+		if ((value & (uint16_t)~rec[i].keep) != rec[i].value)
+			return false;
+	}
+	return true;
+}
+
+/*
+ * Firmware 3076 and later: program the video PLL for the mode's pixel
+ * clock with the sequence of csgfx.card 30.76 SetClock(): hold the PLL in
+ * reset, read-modify-write each record, release the reset, and wait for
+ * lock.  The commit pulse written by warpgfx_set_mode() follows, as
+ * csgfx.card pulses the commit bit after a clock change.
+ */
+static bool
+warpgfx_set_clock_drp(struct warpgfx_softc *sc)
+{
+	const struct warpgfx_mode *mode = sc->sc_mode;
+	const struct warpgfx_drp_record *rec = mode->drp;
+	uint16_t value;
+	u_int i;
+	int error = 0;
+
+	if (warpgfx_drp_matches(sc))
+		return true;
+
+	WARPGFX_WRITE(sc, WARPGFX_REG_CLOCK_CONTROL,
+	    WARPGFX_READ(sc, WARPGFX_REG_CLOCK_CONTROL) |
+	    WARPGFX_CLOCK_PLL_RESET);
+
+	for (i = 0; i < WARPGFX_DRP_RECORDS; i++) {
+		error = warpgfx_drp_read(sc, rec[i].addr, &value);
+		if (error != 0)
+			break;
+		/* The address selected by the read stays latched. */
+		WARPGFX_WRITE(sc, WARPGFX_REG_DRP_DATA,
+		    (value & rec[i].keep) | rec[i].value);
+		WARPGFX_SYNC();
+		if ((WARPGFX_READ(sc, WARPGFX_REG_CLOCK_STATUS) &
+		    WARPGFX_CLOCK_DRP_ERROR) != 0) {
+			error = EIO;
+			break;
+		}
+	}
+
+	WARPGFX_WRITE(sc, WARPGFX_REG_CLOCK_CONTROL,
+	    WARPGFX_READ(sc, WARPGFX_REG_CLOCK_CONTROL) &
+	    ~WARPGFX_CLOCK_PLL_RESET);
+
+	if (error != 0) {
+		aprint_error_dev(sc->sc_dev,
+		    "%s: video PLL register 0x%02x: DRP access timed out\n",
+		    mode->name, rec[i].addr);
+		return false;
+	}
+
+	for (i = 0; i < WARPGFX_DRP_LOCK_POLLS; i++) {
+		if ((WARPGFX_READ(sc, WARPGFX_REG_CLOCK_STATUS) &
+		    WARPGFX_CLOCK_READY) != 0)
+			return true;
+		delay(1);
+	}
+
+	aprint_error_dev(sc->sc_dev,
+	    "%s: video PLL programmed for %u.%03u MHz but did not lock: "
+	    "status %08x control %08x\n", mode->name,
+	    mode->pixel_khz / 1000, mode->pixel_khz % 1000,
 	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_CLOCK_STATUS),
 	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_CLOCK_CONTROL));
 	return false;
@@ -697,8 +981,11 @@ warpgfx_dump_regs(struct warpgfx_softc *sc, const char *where)
 	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_INTERRUPT_STATUS),
 	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_INTERRUPT_CONTROL));
 	aprint_normal_dev(sc->sc_dev,
-	    "%s: blitter status 024=%08x\n", where,
-	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_BLT_STATUS));
+	    "%s: blitter status 024=%08x; DRP 210=%08x; firmware id "
+	    "5000=%08x\n", where,
+	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_BLT_STATUS),
+	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_DRP_ADDRESS),
+	    (unsigned)WARPGFX_READ(sc, WARPGFX_REG_FIRMWARE_ID));
 }
 #endif
 
@@ -882,6 +1169,7 @@ warpgfx_wait_blitter(struct warpgfx_softc *sc)
 {
 	u_int i;
 
+	WARPGFX_SYNC();
 	for (i = 0; i < WARPGFX_BLT_WAIT_LOOPS; i++) {
 		if ((WARPGFX_READ(sc, WARPGFX_REG_BLT_STATUS) &
 		    WARPGFX_BLT_STATUS_BUSY_MASK) == 0)

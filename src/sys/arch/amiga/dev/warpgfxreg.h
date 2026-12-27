@@ -36,16 +36,16 @@
  * built against and of any (unread) Warp board firmware.  It is available
  * through the read-only hw.warpgfx.version sysctl.
  */
-#define WARPGFX_VERSION		"1.1"
+#define WARPGFX_VERSION		"1.2"
 
 /*
  * CS-Lab Warp GFX interface.
  *
  * These definitions were derived from the public Zorro configuration
  * interface and from observing the register accesses made by csgfx.card
- * 17.68 (Warp firmware 1768) and 22.96 (Warp firmware 2296).  Names for
- * registers whose exact hardware name is not known are intentionally
- * descriptive rather than authoritative.
+ * 17.68 (Warp firmware 1768), 22.96 (Warp firmware 2296), and 30.76 (Warp
+ * firmware 3076).  Names for registers whose exact hardware name is not
+ * known are intentionally descriptive rather than authoritative.
  *
  * Firmware 2296 changes observed in csgfx.card 22.96:
  *  - pixel clock 0 is now 25.175 MHz (it was 31.5 MHz), so 640x480 uses
@@ -55,6 +55,21 @@
  * Timing, pitch, clock, and commit values for 800x600, 1280x720,
  * 1280x1024, and 1920x1080 are identical in both versions; 1024x768 gains
  * negative sync polarity.
+ *
+ * Firmware 3076 changes observed in csgfx.card 30.76:
+ *  - the eight fixed pixel-clock slots selected through
+ *    WARPGFX_REG_CLOCK_CONTROL are gone.  The driver programs the FPGA's
+ *    video PLL, a Xilinx 7-series MMCM with a 200 MHz reference, through
+ *    its dynamic reconfiguration port (DRP): it holds the PLL in reset,
+ *    rewrites 23 PLL registers, releases the reset, and waits for lock;
+ *  - csgfx.card refuses to run unless WARPGFX_REG_FIRMWARE_ID reads at
+ *    least WARPGFX_FIRMWARE_ID_DRP and WARPGFX_CLOCK_DRP_PRESENT is set;
+ *  - a NOP (68040/68060 pipeline synchronisation) precedes the blitter
+ *    status poll and every DRP data read;
+ *  - new 1680x1050 and 1360x768 modes (plus doubled 640x360 and 960x540,
+ *    not used here).
+ * The mode timing, pitch, sync, commit, blitter, and interrupt register
+ * values of the modes above are identical to csgfx.card 22.96.
  */
 
 /* Zorro IDs. */
@@ -75,6 +90,8 @@
 #define WARPGFX_MODE_768P		768
 #define WARPGFX_MODE_1024P		1024
 #define WARPGFX_MODE_1080P		1080
+#define WARPGFX_MODE_1050P		1050	/* 1680x1050, firmware 3076 */
+#define WARPGFX_MODE_1360X768		1360	/* 1360x768, firmware 3076 */
 #define WARPGFX_DEPTH			16
 
 /* Main display-control registers. */
@@ -119,8 +136,36 @@
 #define WARPGFX_REG_CLOCK_CONTROL	0x0204
 #define WARPGFX_REG_INTERRUPT_STATUS	0x0208
 #define WARPGFX_REG_INTERRUPT_CONTROL	0x020c
-#define WARPGFX_CLOCK_SELECT_MASK	0x00000007U
+#define WARPGFX_CLOCK_SELECT_MASK	0x00000007U	/* firmware < 3076 */
 #define WARPGFX_CLOCK_READY		0x00000002U
+
+/*
+ * Video PLL dynamic reconfiguration port (firmware 3076 and later).
+ *
+ * Writing a 7-bit PLL register address to WARPGFX_REG_DRP_ADDRESS selects
+ * it; a read of WARPGFX_REG_DRP_DATA returns its 16-bit contents and a
+ * write stores them.  WARPGFX_CLOCK_DRP_ERROR reports a DRP access that
+ * timed out.  WARPGFX_CLOCK_PLL_RESET in WARPGFX_REG_CLOCK_CONTROL holds
+ * the PLL in reset while it is reprogrammed, and WARPGFX_CLOCK_READY
+ * reports lock again once it is released.
+ */
+#define WARPGFX_REG_DRP_ADDRESS		0x0210
+#define WARPGFX_REG_DRP_DATA		0x0214
+#define WARPGFX_REG_VIDEO_SWITCH	0x0218	/* SetSwitch(FALSE) only */
+#define WARPGFX_DRP_ADDRESS_MASK	0x0000007fU
+#define WARPGFX_DRP_DATA_MASK		0x0000ffffU
+#define WARPGFX_CLOCK_DRP_ERROR		0x00000001U	/* status */
+#define WARPGFX_CLOCK_DRP_PRESENT	0x00000004U	/* status */
+#define WARPGFX_CLOCK_PLL_RESET		0x00000008U	/* control */
+#define WARPGFX_DRP_RECORDS		23
+#define WARPGFX_DRP_LOCK_POLLS		100000	/* as csgfx.card 30.76 */
+
+/*
+ * Firmware identification word.  csgfx.card 30.76 treats a value below
+ * WARPGFX_FIRMWARE_ID_DRP as firmware too old for the DRP clock interface.
+ */
+#define WARPGFX_REG_FIRMWARE_ID		0x5000
+#define WARPGFX_FIRMWARE_ID_DRP		0x01234569U
 
 /*
  * Values csgfx.card writes to WARPGFX_REG_INTERRUPT_CONTROL from
@@ -132,7 +177,8 @@
 #define WARPGFX_INTERRUPT_VBLANK_ON	0x00000003U
 
 /*
- * Pixel-clock indices from the csgfx.card 22.96 clock table:
+ * Pixel-clock slot indices of firmware 2296 and older, from the
+ * csgfx.card 22.96 clock table:
  * 0 = 25.175, 1 = 40, 2 = 65, 3 = 74.25, 4 = 108, 5 = 148.5 MHz.
  * The control value written is the index with bit 4 set.
  */
@@ -225,6 +271,165 @@
 #define WARPGFX_1080P_V_TIMING_2	0x0043c441U
 #define WARPGFX_1080P_HV_TOTAL		0x00465898U
 #define WARPGFX_1080P_SYNC		0x00000000U
+
+/*
+ * 1680x1050p60 (CVT reduced blanking, 119 MHz, 1840x1080 total, +h -v),
+ * 16-bit big-endian R5G6B5.  Firmware 3076 and later only: there is no
+ * 119 MHz slot in the older fixed clock table.
+ */
+#define WARPGFX_1050P_FORMAT_PITCH	0x349068d2U
+#define WARPGFX_1050P_H_ACTIVE		0x00000690U
+#define WARPGFX_1050P_H_TIMING_1	0x00690730U
+#define WARPGFX_1050P_H_TIMING_2	0x006c06e0U
+#define WARPGFX_1050P_V_ACTIVE		0x0000041aU
+#define WARPGFX_1050P_V_TIMING_1	0x0041a438U
+#define WARPGFX_1050P_V_TIMING_2	0x0041d423U
+#define WARPGFX_1050P_HV_TOTAL		0x00438730U
+#define WARPGFX_1050P_SYNC		WARPGFX_MODE_SYNC_NEG_V
+
+/*
+ * 1360x768p60 (VESA DMT, 85.5 MHz, 1792x795 total), 16-bit big-endian
+ * R5G6B5.  Firmware 3076 and later only.
+ */
+#define WARPGFX_1360X768_FORMAT_PITCH	0x2a8c00aaU
+#define WARPGFX_1360X768_H_ACTIVE	0x00000550U
+#define WARPGFX_1360X768_H_TIMING_1	0x00550700U
+#define WARPGFX_1360X768_H_TIMING_2	0x00590600U
+#define WARPGFX_1360X768_V_ACTIVE	0x00000300U
+#define WARPGFX_1360X768_V_TIMING_1	0x0030031bU
+#define WARPGFX_1360X768_V_TIMING_2	0x00303309U
+#define WARPGFX_1360X768_HV_TOTAL	0x0031b700U
+#define WARPGFX_1360X768_SYNC		0x00000000U
+
+/*
+ * Video PLL DRP records, { PLL register, bits to keep, bits to set }, in
+ * the order csgfx.card 30.76 writes them: each register is read, ANDed
+ * with the keep mask, ORed with the value, and written back.  These are
+ * the records csgfx.card 30.76 computes for each pixel clock, extracted
+ * with scripts/extract-csgfx-drp.py; the comment above each gives the
+ * frequency it programs and the MMCM input divider D, fractional feedback
+ * multiplier M, and output divider O: the pixel clock (CLKOUT2) is
+ * 200 MHz * M / (D * 5 * O) and CLKOUT1 runs at five times that rate.
+ */
+/* 25175000 Hz requested, 25176471 Hz programmed: D 17, M 53.500, O 5 */
+#define WARPGFX_DRP_25175000 \
+	{ 0x28, 0x0000, 0xffff }, { 0x09, 0x8000, 0x0000 }, \
+	{ 0x08, 0x1000, 0x0cb2 }, { 0x0a, 0x1000, 0x0083 }, \
+	{ 0x0b, 0xfc00, 0x0080 }, { 0x0c, 0x1000, 0x030d }, \
+	{ 0x0d, 0xfc00, 0x0080 }, { 0x0e, 0x1000, 0x0cb2 }, \
+	{ 0x0f, 0xfc00, 0x0000 }, { 0x10, 0x1000, 0x0cb2 }, \
+	{ 0x11, 0xfc00, 0x0000 }, { 0x06, 0x1000, 0x0cb2 }, \
+	{ 0x07, 0xc000, 0x0000 }, { 0x12, 0x1000, 0x0cb2 }, \
+	{ 0x13, 0xc000, 0x3000 }, { 0x16, 0xc000, 0x2209 }, \
+	{ 0x14, 0x1000, 0x069a }, { 0x15, 0x8000, 0x4800 }, \
+	{ 0x18, 0xfc00, 0x00fa }, { 0x19, 0x8000, 0x7c01 }, \
+	{ 0x1a, 0x8000, 0x7fe9 }, { 0x4e, 0x66ff, 0x1800 }, \
+	{ 0x4f, 0x666f, 0x0100 }
+
+/* 40000000 Hz requested, 40000000 Hz programmed: D 1, M 6.000, O 6 */
+#define WARPGFX_DRP_40000000 \
+	{ 0x28, 0x0000, 0xffff }, { 0x09, 0x8000, 0x0000 }, \
+	{ 0x08, 0x1000, 0x0cb2 }, { 0x0a, 0x1000, 0x00c3 }, \
+	{ 0x0b, 0xfc00, 0x0000 }, { 0x0c, 0x1000, 0x03cf }, \
+	{ 0x0d, 0xfc00, 0x0000 }, { 0x0e, 0x1000, 0x0cb2 }, \
+	{ 0x0f, 0xfc00, 0x0000 }, { 0x10, 0x1000, 0x0cb2 }, \
+	{ 0x11, 0xfc00, 0x0000 }, { 0x06, 0x1000, 0x0cb2 }, \
+	{ 0x07, 0xc000, 0x0000 }, { 0x12, 0x1000, 0x0cb2 }, \
+	{ 0x13, 0xc000, 0x0000 }, { 0x16, 0xc000, 0x1041 }, \
+	{ 0x14, 0x1000, 0x00c3 }, { 0x15, 0x8000, 0x0000 }, \
+	{ 0x18, 0xfc00, 0x03e8 }, { 0x19, 0x8000, 0x4401 }, \
+	{ 0x1a, 0x8000, 0x47e9 }, { 0x4e, 0x66ff, 0x9800 }, \
+	{ 0x4f, 0x666f, 0x8900 }
+
+/* 65000000 Hz requested, 65000000 Hz programmed: D 1, M 4.875, O 3 */
+#define WARPGFX_DRP_65000000 \
+	{ 0x28, 0x0000, 0xffff }, { 0x09, 0x8000, 0x0000 }, \
+	{ 0x08, 0x1000, 0x0cb2 }, { 0x0a, 0x1000, 0x0042 }, \
+	{ 0x0b, 0xfc00, 0x0080 }, { 0x0c, 0x1000, 0x01c8 }, \
+	{ 0x0d, 0xfc00, 0x0080 }, { 0x0e, 0x1000, 0x0cb2 }, \
+	{ 0x0f, 0xfc00, 0x0000 }, { 0x10, 0x1000, 0x0cb2 }, \
+	{ 0x11, 0xfc00, 0x0000 }, { 0x06, 0x1000, 0x0cb2 }, \
+	{ 0x07, 0xc000, 0x0000 }, { 0x12, 0x1000, 0x0cb2 }, \
+	{ 0x13, 0xc000, 0x1c00 }, { 0x16, 0xc000, 0x1041 }, \
+	{ 0x14, 0x1000, 0x0041 }, { 0x15, 0x8000, 0x7c00 }, \
+	{ 0x18, 0xfc00, 0x03e8 }, { 0x19, 0x8000, 0x2c01 }, \
+	{ 0x1a, 0x8000, 0x2fe9 }, { 0x4e, 0x66ff, 0x1900 }, \
+	{ 0x4f, 0x666f, 0x1900 }
+
+/* 74250000 Hz requested, 74250000 Hz programmed: D 10, M 37.125, O 2 */
+#define WARPGFX_DRP_74250000 \
+	{ 0x28, 0x0000, 0xffff }, { 0x09, 0x8000, 0x0000 }, \
+	{ 0x08, 0x1000, 0x0cb2 }, { 0x0a, 0x1000, 0x0041 }, \
+	{ 0x0b, 0xfc00, 0x0000 }, { 0x0c, 0x1000, 0x0145 }, \
+	{ 0x0d, 0xfc00, 0x0000 }, { 0x0e, 0x1000, 0x0cb2 }, \
+	{ 0x0f, 0xfc00, 0x0000 }, { 0x10, 0x1000, 0x0cb2 }, \
+	{ 0x11, 0xfc00, 0x0000 }, { 0x06, 0x1000, 0x0cb2 }, \
+	{ 0x07, 0xc000, 0x0000 }, { 0x12, 0x1000, 0x0cb2 }, \
+	{ 0x13, 0xc000, 0x2400 }, { 0x16, 0xc000, 0x0145 }, \
+	{ 0x14, 0x1000, 0x0491 }, { 0x15, 0x8000, 0x1800 }, \
+	{ 0x18, 0xfc00, 0x00fa }, { 0x19, 0x8000, 0x7c01 }, \
+	{ 0x1a, 0x8000, 0x7fe9 }, { 0x4e, 0x66ff, 0x0900 }, \
+	{ 0x4f, 0x666f, 0x1000 }
+
+/* 85500000 Hz requested, 85500000 Hz programmed: D 5, M 21.375, O 2 */
+#define WARPGFX_DRP_85500000 \
+	{ 0x28, 0x0000, 0xffff }, { 0x09, 0x8000, 0x0000 }, \
+	{ 0x08, 0x1000, 0x0cb2 }, { 0x0a, 0x1000, 0x0041 }, \
+	{ 0x0b, 0xfc00, 0x0000 }, { 0x0c, 0x1000, 0x0145 }, \
+	{ 0x0d, 0xfc00, 0x0000 }, { 0x0e, 0x1000, 0x0cb2 }, \
+	{ 0x0f, 0xfc00, 0x0000 }, { 0x10, 0x1000, 0x0cb2 }, \
+	{ 0x11, 0xfc00, 0x0000 }, { 0x06, 0x1000, 0x0cb2 }, \
+	{ 0x07, 0xc000, 0x0000 }, { 0x12, 0x1000, 0x0cb2 }, \
+	{ 0x13, 0xc000, 0x2800 }, { 0x16, 0xc000, 0x2083 }, \
+	{ 0x14, 0x1000, 0x028a }, { 0x15, 0x8000, 0x3800 }, \
+	{ 0x18, 0xfc00, 0x01db }, { 0x19, 0x8000, 0x7c01 }, \
+	{ 0x1a, 0x8000, 0x7fe9 }, { 0x4e, 0x66ff, 0x9000 }, \
+	{ 0x4f, 0x666f, 0x0100 }
+
+/* 108000000 Hz requested, 108000000 Hz programmed: D 5, M 27.000, O 2 */
+#define WARPGFX_DRP_108000000 \
+	{ 0x28, 0x0000, 0xffff }, { 0x09, 0x8000, 0x0000 }, \
+	{ 0x08, 0x1000, 0x0cb2 }, { 0x0a, 0x1000, 0x0041 }, \
+	{ 0x0b, 0xfc00, 0x0000 }, { 0x0c, 0x1000, 0x0145 }, \
+	{ 0x0d, 0xfc00, 0x0000 }, { 0x0e, 0x1000, 0x0cb2 }, \
+	{ 0x0f, 0xfc00, 0x0000 }, { 0x10, 0x1000, 0x0cb2 }, \
+	{ 0x11, 0xfc00, 0x0000 }, { 0x06, 0x1000, 0x0cb2 }, \
+	{ 0x07, 0xc000, 0x0000 }, { 0x12, 0x1000, 0x0cb2 }, \
+	{ 0x13, 0xc000, 0x0000 }, { 0x16, 0xc000, 0x2083 }, \
+	{ 0x14, 0x1000, 0x034e }, { 0x15, 0x8000, 0x0080 }, \
+	{ 0x18, 0xfc00, 0x015e }, { 0x19, 0x8000, 0x7c01 }, \
+	{ 0x1a, 0x8000, 0x7fe9 }, { 0x4e, 0x66ff, 0x0900 }, \
+	{ 0x4f, 0x666f, 0x1000 }
+
+/* 119000000 Hz requested, 119000000 Hz programmed: D 5, M 29.750, O 2 */
+#define WARPGFX_DRP_119000000 \
+	{ 0x28, 0x0000, 0xffff }, { 0x09, 0x8000, 0x0000 }, \
+	{ 0x08, 0x1000, 0x0cb2 }, { 0x0a, 0x1000, 0x0041 }, \
+	{ 0x0b, 0xfc00, 0x0000 }, { 0x0c, 0x1000, 0x0145 }, \
+	{ 0x0d, 0xfc00, 0x0000 }, { 0x0e, 0x1000, 0x0cb2 }, \
+	{ 0x0f, 0xfc00, 0x0000 }, { 0x10, 0x1000, 0x0cb2 }, \
+	{ 0x11, 0xfc00, 0x0000 }, { 0x06, 0x1000, 0x0cb2 }, \
+	{ 0x07, 0xc000, 0x0000 }, { 0x12, 0x1000, 0x0cb2 }, \
+	{ 0x13, 0xc000, 0x3800 }, { 0x16, 0xc000, 0x2083 }, \
+	{ 0x14, 0x1000, 0x038e }, { 0x15, 0x8000, 0x6800 }, \
+	{ 0x18, 0xfc00, 0x0145 }, { 0x19, 0x8000, 0x7c01 }, \
+	{ 0x1a, 0x8000, 0x7fe9 }, { 0x4e, 0x66ff, 0x0900 }, \
+	{ 0x4f, 0x666f, 0x1000 }
+
+/* 148500000 Hz requested, 148500000 Hz programmed: D 10, M 37.125, O 1 */
+#define WARPGFX_DRP_148500000 \
+	{ 0x28, 0x0000, 0xffff }, { 0x09, 0x8000, 0x0000 }, \
+	{ 0x08, 0x1000, 0x0cb2 }, { 0x0a, 0x1000, 0x0041 }, \
+	{ 0x0b, 0xfc00, 0x0040 }, { 0x0c, 0x1000, 0x0083 }, \
+	{ 0x0d, 0xfc00, 0x0080 }, { 0x0e, 0x1000, 0x0cb2 }, \
+	{ 0x0f, 0xfc00, 0x0000 }, { 0x10, 0x1000, 0x0cb2 }, \
+	{ 0x11, 0xfc00, 0x0000 }, { 0x06, 0x1000, 0x0cb2 }, \
+	{ 0x07, 0xc000, 0x0000 }, { 0x12, 0x1000, 0x0cb2 }, \
+	{ 0x13, 0xc000, 0x2400 }, { 0x16, 0xc000, 0x0145 }, \
+	{ 0x14, 0x1000, 0x0491 }, { 0x15, 0x8000, 0x1800 }, \
+	{ 0x18, 0xfc00, 0x00fa }, { 0x19, 0x8000, 0x7c01 }, \
+	{ 0x1a, 0x8000, 0x7fe9 }, { 0x4e, 0x66ff, 0x0900 }, \
+	{ 0x4f, 0x666f, 0x1000 }
 
 /*
  * WARPGFX_REG_MODE_COMMIT bits.
