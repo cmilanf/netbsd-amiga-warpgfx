@@ -1,0 +1,2 @@
+547a960947e745f68e9e23817d8cea3fc2db2b7052b7da42ef5d96fc7de19e14  netbsd-src-warpgfx.patch
+cf41dbf2b0a347b2cca3273ab0adc69989ae8092669fa81c410626c643a5f478  netbsd-xsrc-warpgfx-wsfb-exa.patch

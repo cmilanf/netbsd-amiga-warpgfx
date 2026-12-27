@@ -1,2 +1,2 @@
-45592a544543c4d303a9b5f20a6793a53216a425c59bfa77fd961cb91b91e0b8  netbsd-src-warpgfx.patch
+dc2a123fd07407b463edacfcda08aacbb2d2fc30e1e85d91b19d0a52c2b52776  netbsd-src-warpgfx.patch
 cf41dbf2b0a347b2cca3273ab0adc69989ae8092669fa81c410626c643a5f478  netbsd-xsrc-warpgfx-wsfb-exa.patch

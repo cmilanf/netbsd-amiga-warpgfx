@@ -1,7 +1,7 @@
 WarpGFX release patch set
 label:       netbsd-current
-src commit:  f66621237dc60126bd8a972b6064639892b344b7
-xsrc commit: f18202c408fbf3cbd9cd4f9bea7281a789187e66
+src commit:  21122ce311e73b9b3648ab631a4b8041024de7e5
+xsrc commit: cf720bbeea9ca67ff923f312e6bcb956094afd05
 src url:     https://github.com/NetBSD/src.git
 xsrc url:    https://github.com/NetBSD/xsrc.git
 rebased from canonical base:

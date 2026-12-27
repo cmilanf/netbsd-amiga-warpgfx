@@ -1,0 +1,9 @@
+WarpGFX release patch set
+label:       netbsd-11.1
+src commit:  654655e59c0a07a220db08a3e12954e2dd33b064
+xsrc commit: b3e9d7e64782fe61c36450dae1c24116598fef89
+src url:     https://github.com/NetBSD/src.git
+xsrc url:    https://github.com/NetBSD/xsrc.git
+rebased from canonical base:
+  SRC_BASE:  c4432964a2fc5fc62bd8f36699e5798c45cd569b
+  XSRC_BASE: b8a0c79d92d984f132704159c17dc18ee9515e3c
