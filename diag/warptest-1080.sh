@@ -12,6 +12,8 @@
 #
 # On Warp firmware 2296 every 74.25 MHz step holds and every 148.5 MHz step
 # drops within a second, which locates the fault in the 148.5 MHz output.
+# On firmware 3076 and later the same steps program the video PLL through
+# its DRP interface, so the script also shows whether that changes.
 # Needs root and kern.securelevel <= 0.  See README.md.
 set -eu
 

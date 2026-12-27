@@ -25,6 +25,16 @@ check_access() {
 }
 
 # Print the warpmode name of the mode the kernel driver set at boot.
+# Succeeds when the pixel clock is set through the video PLL DRP (Warp
+# firmware 3076 and later), as reported by the WarpGFX kernel.
+clock_is_drp() {
+	case ${WARPGFX_CLOCK:-} in
+	drp) return 0 ;;
+	slot) return 1 ;;
+	esac
+	[ "$(/sbin/sysctl -n hw.warpgfx.clock 2>/dev/null)" = drp ]
+}
+
 kernel_mode() {
 	{
 		[ -r /var/run/dmesg.boot ] && cat /var/run/dmesg.boot
@@ -39,6 +49,8 @@ kernel_mode() {
 		1024x768) echo 768 ;;
 		1280x1024) echo 1024 ;;
 		1920x1080) echo 1080 ;;
+		1680x1050) echo 1050 ;;
+		1360x768) echo 1360 ;;
 		*) echo "" ;;
 		esac
 	}

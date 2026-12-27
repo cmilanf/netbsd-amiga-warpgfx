@@ -18,7 +18,7 @@ static const unsigned offsets[] = {
 	0x020, 0x024, 0x028, 0x02c, 0x030,
 	0x100, 0x104, 0x108, 0x10c, 0x110, 0x114, 0x118, 0x11c,
 	0x120, 0x124, 0x128, 0x12c, 0x130, 0x134,
-	0x200, 0x204, 0x208, 0x20c,
+	0x200, 0x204, 0x208, 0x20c, 0x210, 0x214, 0x218,
 };
 
 static void
@@ -52,7 +52,25 @@ decode(struct warpdiag *d)
 	printf("memory:   pitch %u bytes, %u lines, offset 0x%08x\n",
 	    pitch16 * 16, (unsigned)((pitch >> 10) & 0xfff),
 	    (unsigned)(WARPDIAG_RD(d, WARPDIAG_FB_OFFSET) * 16));
-	if (sel < 6) {
+	if (warpdiag_has_drp(d)) {
+		hz = warpdiag_drp_hz(d);
+		if (hz != 0)
+			printf("clock:    video PLL (DRP) at %lu.%03lu MHz, %s%s\n",
+			    hz / 1000000, (hz / 1000) % 1000,
+			    (status & WARPDIAG_CLOCK_READY) ? "locked" :
+			    "NOT locked",
+			    (clk & WARPDIAG_CLOCK_PLL_RESET) ? ", held in reset" :
+			    "");
+		else
+			printf("clock:    video PLL (DRP), registers not "
+			    "readable, %s\n",
+			    (status & WARPDIAG_CLOCK_READY) ? "locked" :
+			    "NOT locked");
+		if (hz != 0 && htotal != 0 && vtotal != 0)
+			printf("refresh:  %.2f Hz expected (measure with "
+			    "warpvsync)\n",
+			    (double)hz / ((double)htotal * vtotal));
+	} else if (sel < 6) {
 		hz = warpdiag_clock_hz[sel];
 		printf("clock:    index %u = %lu.%03lu MHz (csgfx.card 22.96 "
 		    "table), %s\n", sel, hz / 1000000, (hz / 1000) % 1000,
@@ -74,8 +92,8 @@ int
 main(int argc, char **argv)
 {
 	struct warpdiag d;
-	size_t i;
-	int raw = 0;
+	size_t i, len;
+	int raw = 0, fwid;
 
 	if (argc == 2 && strcmp(argv[1], "-r") == 0)
 		raw = 1;
@@ -84,6 +102,10 @@ main(int argc, char **argv)
 
 	warpdiag_open(&d, 0);
 	printf("control registers at physical 0x%08lx\n", d.reg_pa);
+	len = sizeof(fwid);
+	if (sysctlbyname("hw.warpgfx.firmware_id", &fwid, &len, NULL, 0) == 0)
+		printf("firmware id 0x%08x (hw.warpgfx.firmware_id)\n",
+		    (unsigned)fwid);
 	for (i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++)
 		printf("%03x=%08x%s", offsets[i],
 		    (unsigned)WARPDIAG_RD(&d, offsets[i]),

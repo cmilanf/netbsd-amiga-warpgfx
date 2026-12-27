@@ -12,8 +12,12 @@
  * driver (pixel clock first, then the mode registers and the commit
  * pulse).  -o uses the csgfx.card 22.96 order instead: SetGC() programs the
  * mode and pulses the commit bit, then SetClock() changes the clock and
- * pulses it again.  COLOR16 fills the visible area of a 16-bit mode with
- * one R5G6B5 colour so a monitor can show which mode is active.
+ * pulses it again (csgfx.card 30.76 keeps that order).  On firmware 3076
+ * and later the pixel clock is set by reprogramming the video PLL with the
+ * csgfx.card 30.76 records instead of selecting a fixed clock slot; the
+ * 1050 and 1360 modes exist only there.  COLOR16 fills the visible area of
+ * a 16-bit mode with one R5G6B5 colour so a monitor can show which mode is
+ * active.
  *
  * The kernel console keeps drawing for its own mode, so the screen content
  * is not meaningful after a change.  Restore the kernel's mode with
@@ -23,10 +27,13 @@
 
 #include "warpdiag.h"
 
+#define NO_SLOT		0xffffffffU
+
 struct mode {
 	const char *name;
 	const char *descr;
-	uint32_t clock;
+	uint32_t clock;		/* fixed clock slot (firmware < 3076) */
+	const struct warpdiag_drp *drp;	/* firmware 3076 and later */
 	uint32_t pitch;
 	uint32_t timing[7];	/* 0x100 to 0x118 */
 	uint32_t commit;	/* 0x11c without the commit pulse */
@@ -34,45 +41,53 @@ struct mode {
 
 static const struct mode modes[] = {
 	{ "native", "native Amiga video scaled to 1280x1024 (SetSwitch(FALSE))",
-	  4, 0x50100140,
+	  4, warpdiag_drp_108125000, 0x50100140,
 	  { 0x500, 0x500698, 0x5305a0, 0x400, 0x40042a, 0x401404, 0x42a698 },
 	  0x10 },
 	{ "480", "640x480 60 Hz, 16-bit, 25.175 MHz, -h -v",
-	  0, 0x14078050,
+	  0, warpdiag_drp_25175000, 0x14078050,
 	  { 0x280, 0x280320, 0x2902f0, 0x1e0, 0x1e020d, 0x1ea1ec, 0x20d320 },
 	  0x8b },
 	{ "600", "800x600 60 Hz, 16-bit, 40 MHz",
-	  1, 0x19096064,
+	  1, warpdiag_drp_40000000, 0x19096064,
 	  { 0x320, 0x320420, 0x3483c8, 0x258, 0x258274, 0x25925d, 0x274420 },
 	  0x88 },
 	{ "720", "1280x720 60 Hz, 16-bit, 74.25 MHz",
-	  3, 0x280b40a0,
+	  3, warpdiag_drp_74250000, 0x280b40a0,
 	  { 0x500, 0x500672, 0x56e596, 0x2d0, 0x2d02ee, 0x2d52da, 0x2ee672 },
 	  0x88 },
 	{ "768", "1024x768 60 Hz, 16-bit, 65 MHz, -h -v",
-	  2, 0x200c0080,
+	  2, warpdiag_drp_65000000, 0x200c0080,
 	  { 0x400, 0x400540, 0x4184a0, 0x300, 0x300326, 0x303309, 0x326540 },
 	  0x8b },
 	{ "1024", "1280x1024 60 Hz, 16-bit, 108 MHz",
-	  4, 0x281000a0,
+	  4, warpdiag_drp_108000000, 0x281000a0,
 	  { 0x500, 0x500698, 0x5305a0, 0x400, 0x40042a, 0x401404, 0x42a698 },
 	  0x88 },
 	{ "1080", "1920x1080 60 Hz, 16-bit, 148.5 MHz",
-	  5, 0x3c10e0f0,
+	  5, warpdiag_drp_148500000, 0x3c10e0f0,
 	  { 0x780, 0x780898, 0x7d8804, 0x438, 0x438465, 0x43c441, 0x465898 },
 	  0x88 },
 	{ "1080p30", "1920x1080 30 Hz, 16-bit, 74.25 MHz (1080p60 timing)",
-	  3, 0x3c10e0f0,
+	  3, warpdiag_drp_74250000, 0x3c10e0f0,
 	  { 0x780, 0x780898, 0x7d8804, 0x438, 0x438465, 0x43c441, 0x465898 },
 	  0x88 },
 	{ "1080p50", "1920x1080 50 Hz, 16-bit, 148.5 MHz (2640 total)",
-	  5, 0x3c10e0f0,
+	  5, warpdiag_drp_148500000, 0x3c10e0f0,
 	  { 0x780, 0x780a50, 0x9909bc, 0x438, 0x438465, 0x43c441, 0x465a50 },
+	  0x88 },
+	{ "1050", "1680x1050 60 Hz, 16-bit, 119 MHz, +h -v (firmware 3076)",
+	  NO_SLOT, warpdiag_drp_119000000, 0x349068d2,
+	  { 0x690, 0x690730, 0x6c06e0, 0x41a, 0x41a438, 0x41d423, 0x438730 },
+	  0x89 },
+	{ "1360", "1360x768 60 Hz, 16-bit, 85.5 MHz (firmware 3076)",
+	  NO_SLOT, warpdiag_drp_85500000, 0x2a8c00aa,
+	  { 0x550, 0x550700, 0x590600, 0x300, 0x30031b, 0x303309, 0x31b700 },
 	  0x88 },
 };
 
 static void
-set_clock(struct warpdiag *d, uint32_t clock)
+set_clock_slot(struct warpdiag *d, uint32_t clock)
 {
 	size_t i;
 
@@ -87,6 +102,22 @@ set_clock(struct warpdiag *d, uint32_t clock)
 		continue;
 	if (!(WARPDIAG_RD(d, WARPDIAG_CLOCK_STATUS) & WARPDIAG_CLOCK_READY))
 		warnx("pixel clock %u did not report ready", (unsigned)clock);
+}
+
+/* Set the mode's pixel clock; return nonzero if it was changed. */
+static int
+set_clock(struct warpdiag *d, const struct mode *m, int drp)
+{
+
+	if (drp) {
+		(void)warpdiag_drp_program(d, m->drp);
+		return 1;
+	}
+	if ((WARPDIAG_RD(d, WARPDIAG_CLOCK_CONTROL) & 7) == m->clock &&
+	    (WARPDIAG_RD(d, WARPDIAG_CLOCK_STATUS) & WARPDIAG_CLOCK_READY))
+		return 0;
+	set_clock_slot(d, m->clock);
+	return 1;
 }
 
 static void
@@ -127,7 +158,7 @@ main(int argc, char **argv)
 	struct warpdiag d;
 	unsigned long color = 0;
 	size_t i;
-	int order2296 = 0, dofill = 0;
+	int order2296 = 0, dofill = 0, drp;
 
 	if (argc == 2 && strcmp(argv[1], "-l") == 0) {
 		for (i = 0; i < sizeof(modes) / sizeof(modes[0]); i++)
@@ -156,23 +187,23 @@ main(int argc, char **argv)
 	}
 
 	warpdiag_open(&d, 1);
+	drp = warpdiag_has_drp(&d);
+	if (!drp && m->clock == NO_SLOT)
+		errx(1, "mode '%s' needs Warp firmware 3076 or later (video PLL "
+		    "DRP); WARPGFX_CLOCK=drp forces it", m->name);
 	if (dofill)
 		fill(&d, m, (uint32_t)color);
 
 	if (order2296) {
 		set_mode(&d, m);
-		if ((WARPDIAG_RD(&d, WARPDIAG_CLOCK_CONTROL) & 7) != m->clock) {
-			set_clock(&d, m->clock);
+		if (set_clock(&d, m, drp)) {
 			WARPDIAG_WR(&d, WARPDIAG_MODE,
 			    WARPDIAG_RD(&d, WARPDIAG_MODE) | 4);
 			WARPDIAG_WR(&d, WARPDIAG_MODE,
 			    WARPDIAG_RD(&d, WARPDIAG_MODE) & ~4U);
 		}
 	} else {
-		if ((WARPDIAG_RD(&d, WARPDIAG_CLOCK_CONTROL) & 7) != m->clock ||
-		    !(WARPDIAG_RD(&d, WARPDIAG_CLOCK_STATUS) &
-		    WARPDIAG_CLOCK_READY))
-			set_clock(&d, m->clock);
+		(void)set_clock(&d, m, drp);
 		set_mode(&d, m);
 	}
 
