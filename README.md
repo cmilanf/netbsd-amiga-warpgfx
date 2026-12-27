@@ -137,7 +137,7 @@ Version map. Every result comes from the author's setup (see [Known issues](#kno
 | --- | --- | --- | --- | --- | --- |
 | 1.0 | `*-warpgfx-1.0-*`: 68030/68040/68060, 1280x720 and 1920x1080 | `csgfx.card` 17.68 | Works at 1920x1080 | No picture at 1920x1080, the only mode tried; other modes not tested | Not supported: no pixel clock |
 | 1.1 | `*-warpgfx-1.1-*`: 68040/68060, 640x480 and 1280x720 | `csgfx.card` 22.96 | Not tested | 1280x720 works, console and X with EXA. 640x480, 800x600, 1024x768, and 1280x1024 displayed during the diagnostic mode tests; the 640x480 release kernel has not been booted yet. 1920x1080 unreliable, see [Known issues](#known-issues) | Not supported: no pixel clock |
-| 1.2 | `*-warpgfx-1.2-*`: 68040/68060, 640x480 and 1280x720 | `csgfx.card` 30.76 | Not tested | Same code path as 1.1 | Not yet tested on hardware; see below |
+| 1.2 | `*-warpgfx-1.2-*`: 68040/68060, 640x480 and 1280x720 | `csgfx.card` 30.76 | Not tested | Same code path as 1.1 | 1280x720 works on NetBSD 11.1, console and X with EXA Solid and Copy; other modes not tested yet; see below |
 
 Query the version of the running driver with `sysctl hw.warpgfx.version`, and the pixel clock interface it chose with `sysctl hw.warpgfx.clock` (`drp` on firmware 3076 and later, `slot` on older firmware).
 
@@ -156,7 +156,7 @@ The mode timing, pitch, sync, commit, blitter, sprite, and interrupt register va
 warpgfx0: 74.250 MHz pixel clock through the video PLL DRP (firmware id 0x0123456a)
 ```
 
-`csgfx.card` 30.76 no longer contains the unused screen-to-screen copy path that WarpGFX's accelerated scrolling and EXA Copy were modelled on (blitter command 5). It was not used by 22.96 either, and the firmware 3076 notes do not mention the blitter, so WarpGFX 1.2 keeps using it. If scrolling or moving windows corrupts the screen on firmware 3076, set `Option "Accel" "false"` in Xorg and report it; the console falls back to software only if the blitter stops answering.
+`csgfx.card` 30.76 no longer contains the unused screen-to-screen copy path that WarpGFX's accelerated scrolling and EXA Copy were modelled on (blitter command 5). It was not used by 22.96 either, and the firmware 3076 notes do not mention the blitter, so WarpGFX 1.2 keeps using it; console scrolling and moving windows in X work on the author's firmware 3076 setup. If scrolling or moving windows corrupts the screen on yours, set `Option "Accel" "false"` in Xorg and report it; the console falls back to software only if the blitter stops answering.
 
 The other firmware 3076 changes (audio, networking, storage, USB, JPEG, video player, genlock, WarpedVision options) do not touch the RTG display registers NetBSD uses. Two of them are worth knowing: the WarpedVision 1920x1080 option (`WarpTool SD1080p=on`) changes only what `csgfx.card` shows when it hands the display back to the native Amiga video, which NetBSD never does, and the Warp7060 three-way video switch is not handled by WarpGFX.
 
@@ -188,7 +188,7 @@ Meanwhile:
 
 On firmware 3076 the 148.5 MHz clock comes from the reprogrammed video PLL instead of a fixed slot. Whether that changes the 1920x1080 result has not been tested yet; `warptest-1080.sh` from WarpGFX 1.2 runs the same comparison on firmware 3076.
 
-**WarpGFX 1.2 on firmware 3076 has not been tested on hardware yet.** The pixel clock sequence was checked by running the `csgfx.card` 30.76 routines in a 68040 emulator against a simulated PLL: for every mode, WarpGFX writes exactly the same register sequence. Please report results, with the `dmesg | grep warpgfx` lines and the output of `warpregs`.
+**WarpGFX 1.2 on firmware 3076** was tested on the author's Amiga 1200 with a Warp 1260 (68060), NetBSD 11.1, and the 68060 1280x720 kernel: the kernel programs the video PLL (`hw.warpgfx.clock = drp`, firmware id `0x0123456a`), the console comes up at 1280x720p60, and Xorg uses wsdisplay EXA Solid and Copy acceleration. The pixel clock sequence was also checked by running the `csgfx.card` 30.76 routines in a 68040 emulator against a simulated PLL: for every mode, WarpGFX writes exactly the same register sequence. The other modes have not been tried on hardware with firmware 3076 yet; please report results, with the `dmesg | grep warpgfx` lines and the output of `warpregs`.
 
 ## Releases
 
