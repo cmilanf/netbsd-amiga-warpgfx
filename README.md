@@ -52,7 +52,7 @@ Features:
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="https://youtu.be/iFda9PB3n1w">
+      <a href="https://youtu.be/LOdugYahhPk">
         <img src="screenshots/netbsd-amiga-warpgfx-x11-spinning-cube.png" width="100%" alt="X11 spinning-cube demo running on NetBSD/amiga with WarpGFX">
       </a>
       <br>
